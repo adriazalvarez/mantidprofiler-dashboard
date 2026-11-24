@@ -1,0 +1,275 @@
+"""Profile Mantid system tests and plain Python scripts, writing raw run folders for the dashboard.
+
+Each target runs in its own child process, which mantidprofiler's monitors follow until it exits.
+For system tests only the work is run (setUp, runTest, tearDown); validation and the skip/required
+file checks are left out, since the point is performance, not correctness.
+
+Targets, given on the command line or one per line in a file passed with ``-f`` (``#`` comments):
+
+    path/to/script.py          a plain script, run as __main__
+    SomeModuleTest.SomeClass   one system test class
+    SomeModuleTest             every system test class in that module
+
+Output, one folder per target and repeat, ready for ``mantidprofiler-dashboard import``:
+
+    <out>/<label>/algotimeregister.out  mantidprofile.txt  mantiddisk.txt  run_meta.json  child.log
+
+Needs mantid and mantidprofiler, which this repo's pixi environment provides:
+
+    pixi run python scripts/profile_runs.py \\
+        --mantid-src ~/mantid-linux/mantid --out runs_raw  ReflectometryISIS reduce.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from threading import Thread
+
+TIMINGS = "algotimeregister.out"
+CPU_LOG = "mantidprofile.txt"
+DISK_LOG = "mantiddisk.txt"
+RUN_META = "run_meta.json"
+CHILD_LOG = "child.log"
+LIST_MARK = "TESTCLASS:"
+
+SYSTEMTESTS = Path("Testing", "SystemTests")
+
+
+# ---------------------------------------------------------------- parent: what to run
+
+
+def read_targets(names: list[str], files: list[Path]) -> list[str]:
+    targets = list(names)
+    for f in files:
+        lines = (line.split("#", 1)[0].strip() for line in f.read_text().splitlines())
+        targets += [line for line in lines if line]
+    return targets
+
+
+def is_script(target: str) -> bool:
+    return target.endswith(".py")
+
+
+def find_test_module(mantid_src: Path, module: str) -> Path:
+    tests_dir = mantid_src / SYSTEMTESTS / "tests"
+    matches = sorted(tests_dir.rglob(f"{module}.py"))
+    if not matches:
+        raise SystemExit(f"system test module {module!r} not found under {tests_dir}")
+    return matches[0]
+
+
+def list_test_classes(mantid_src: Path, module: str) -> list[str]:
+    """Ask a child process for the test classes of a module (importing it needs mantid)."""
+    out = subprocess.run(
+        [sys.executable, __file__, "_list", str(mantid_src), module],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    # mantid logs to stdout too, so only the marked lines are class names
+    return [line.removeprefix(LIST_MARK) for line in out.splitlines() if line.startswith(LIST_MARK)]
+
+
+def expand(targets: list[str], mantid_src: Path | None) -> list[str]:
+    """Turn ``Module`` into ``Module.Class`` for each of its test classes; check scripts exist."""
+    expanded = []
+    for target in targets:
+        if is_script(target):
+            if not Path(target).is_file():
+                raise SystemExit(f"script not found: {target}")
+            expanded.append(str(Path(target).resolve()))
+            continue
+        if mantid_src is None:
+            raise SystemExit(f"{target!r} looks like a system test: pass --mantid-src or set MANTID_SRC")
+        if "." in target:
+            expanded.append(target)
+        else:
+            classes = list_test_classes(mantid_src, target)
+            if not classes:
+                print(f"warning: no system test classes found in {target}", file=sys.stderr)
+            expanded += [f"{target}.{c}" for c in classes]
+    return expanded
+
+
+def run_label(target: str, repeat: int, n_repeats: int) -> str:
+    label = Path(target).stem if is_script(target) else target.split(".", 1)[1]
+    return f"{label}_{repeat + 1}" if n_repeats > 1 else label
+
+
+# ---------------------------------------------------------------- parent: profiling one run
+
+
+def profile_one(target: str, run_dir: Path, mantid_src: Path | None, interval: float | None) -> int:
+    from mantidprofiler.diskrecord import monitor as disk_monitor
+    from mantidprofiler.psrecord import monitor as cpu_monitor
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, __file__, "_child", target, str(run_dir), str(mantid_src or "")]
+    started = time.time()
+    with open(run_dir / CHILD_LOG, "w") as log:
+        child = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=run_dir)
+        disk = Thread(
+            target=disk_monitor, args=(child.pid,), kwargs={"logfile": run_dir / DISK_LOG, "interval": interval}
+        )
+        disk.start()
+        # NOTE: mantidprofiler's psrecord.monitor sums CPU % and threads over the child's own child
+        # processes, but *overwrites* memory with the last child's (`current_mem = get_memory(child)`
+        # in its children loop). Memory (rss/vms) is therefore wrong for targets that start
+        # subprocesses (e.g. multiprocessing); CPU and threads are fine. To fix in mantidprofiler.
+        cpu_monitor(child.pid, logfile=run_dir / CPU_LOG, interval=interval)  # returns when the child exits
+        disk.join()
+        exit_code = child.wait()
+
+    meta_path = run_dir / RUN_META
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}  # the child adds mantid details
+    meta.update(
+        label=run_dir.name,
+        script=Path(target).name if is_script(target) else target,
+        target=target,
+        kind="script" if is_script(target) else "systemtest",
+        host=socket.gethostname(),
+        exit_code=exit_code,
+        wall_s=round(time.time() - started, 3),
+    )
+    if exit_code != 0:
+        meta["tags"] = sorted(set(meta.get("tags", [])) | {"failed"})
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    return exit_code
+
+
+# ---------------------------------------------------------------- child: runs inside the profiled process
+
+
+def add_systemtest_paths(mantid_src: Path, module: str) -> None:
+    sys.path += [
+        str(mantid_src / SYSTEMTESTS / "lib" / "systemtests"),
+        str(mantid_src / "Framework" / "PythonInterface" / "test"),
+        str(find_test_module(mantid_src, module).parent),
+    ]
+
+
+def configure_mantid(run_dir: Path, mantid_src: Path | None) -> None:
+    from mantid.kernel import config  # does not start the framework; simpleapi does
+
+    # skip the startup checks: they only add network calls and noise to the profile
+    config["UpdateInstrumentDefinitions.OnStartup"] = "0"
+    config["CheckMantidVersion.OnStartup"] = "0"
+    config["performancelog.write"] = "On"
+    config["performancelog.filename"] = str(run_dir / TIMINGS)
+    config["defaultsave.directory"] = str(run_dir)
+    if mantid_src is not None:
+        # the same data paths runSystemTests.py uses (the file is written by cmake)
+        data_dirs = mantid_src / SYSTEMTESTS / "scripts" / "datasearch-directories.txt"
+        if data_dirs.exists():
+            config["datasearch.directories"] = data_dirs.read_text().strip() + ";" + config["datasearch.directories"]
+
+
+def write_child_meta(run_dir: Path) -> None:
+    import mantid
+
+    # The CPUs this process may run on. Neither MultiThreaded.MaxCores nor the MAX_THREAD header
+    # reliably caps real usage (MaxCores=2 still peaked at ~1400% here), and the dashboard needs
+    # the true capacity for the CPU fill factor.
+    meta = {"mantid_version": mantid.__version__, "nthreads": len(os.sched_getaffinity(0))}
+    (run_dir / RUN_META).write_text(json.dumps(meta, indent=2) + "\n")
+
+
+def run_systemtest(mantid_src: Path, target: str) -> None:
+    import importlib
+
+    module, cls_name = target.split(".", 1)
+    add_systemtest_paths(mantid_src, module)
+    test = getattr(importlib.import_module(module), cls_name)()
+    test.setUp()
+    try:
+        test.runTest()
+    finally:
+        try:
+            test.tearDown()
+        finally:
+            test.doCleanups()
+
+
+def run_script(path: str) -> None:
+    import runpy
+
+    sys.path.insert(0, str(Path(path).parent))
+    runpy.run_path(path, run_name="__main__")
+
+
+def child_main(target: str, run_dir: Path, mantid_src: Path | None) -> None:
+    configure_mantid(run_dir, mantid_src)
+    write_child_meta(run_dir)
+    if is_script(target):
+        run_script(target)
+    else:
+        if mantid_src is None:
+            raise SystemExit("system tests need --mantid-src")
+        run_systemtest(mantid_src, target)
+
+
+def list_main(mantid_src: Path, module: str) -> None:
+    import importlib
+    import inspect
+
+    add_systemtest_paths(mantid_src, module)
+    import systemtesting
+
+    mod = importlib.import_module(module)
+    for name, obj in inspect.getmembers(mod, inspect.isclass):
+        if obj.__module__ == module and systemtesting.isValidTestClass(obj):
+            print(LIST_MARK + name)
+
+
+# ---------------------------------------------------------------- command line
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("targets", nargs="*", help="scripts (*.py), Module or Module.Class system tests")
+    parser.add_argument("-f", "--file", type=Path, action="append", default=[], help="file listing targets")
+    parser.add_argument("-o", "--out", type=Path, default=Path("runs_raw"), help="folder for the run folders")
+    parser.add_argument("-n", "--repeat", type=int, default=1, help="separate runs per target")
+    parser.add_argument("--interval", type=float, help="sampling interval in seconds (default: as fast as possible)")
+    parser.add_argument(
+        "--mantid-src",
+        type=Path,
+        default=os.environ.get("MANTID_SRC"),
+        help="mantid source checkout, needed for system tests (default: $MANTID_SRC)",
+    )
+    args = parser.parse_args(argv)
+
+    mantid_src = args.mantid_src.expanduser().resolve() if args.mantid_src else None
+    targets = expand(read_targets(args.targets, args.file), mantid_src)
+    if not targets:
+        parser.error("no targets given")
+
+    batch_dir = args.out / datetime.now().strftime("%Y%m%dT%H%M%S")
+    failed = []
+    for target in targets:
+        for repeat in range(args.repeat):
+            run_dir = (batch_dir / run_label(target, repeat, args.repeat)).resolve()
+            print(f"running {target} -> {run_dir}", flush=True)
+            if profile_one(target, run_dir, mantid_src, args.interval) != 0:
+                failed.append(run_dir.name)
+                print(f"  failed, see {run_dir / CHILD_LOG}", flush=True)
+
+    print(f"{len(targets) * args.repeat - len(failed)} ok, {len(failed)} failed; runs in {batch_dir}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "_child":
+        child_main(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]) if sys.argv[4] else None)
+    elif len(sys.argv) > 1 and sys.argv[1] == "_list":
+        list_main(Path(sys.argv[2]), sys.argv[3])
+    else:
+        sys.exit(main())
