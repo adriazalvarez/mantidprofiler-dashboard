@@ -1,0 +1,207 @@
+"""Turn the raw files of a profiled run into a run bundle, and rebuild derived data."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from mantidprofiler_dashboard import __version__
+from mantidprofiler_dashboard.analysis.stats import ANALYSIS_VERSION, compute_stats
+from mantidprofiler_dashboard.analysis.tree import nest
+from mantidprofiler_dashboard.io import bundle
+from mantidprofiler_dashboard.io.raw import (
+    DEFAULT_CPU,
+    DEFAULT_DISK,
+    DEFAULT_TIMINGS,
+    parse_cpu_log,
+    parse_disk_log,
+    parse_timings,
+)
+
+# Optional file next to the raw files with extra description, e.g.
+# {"script": "reduce.py", "host": "ndw123", "mantid_version": "6.14", "tags": ["nightly"]}
+RUN_META_FILE = "run_meta.json"
+
+# raw disk columns -> bundle columns
+_DISK_COLUMNS = {
+    "read_chars": "read_gbps",
+    "write_chars": "write_gbps",
+    "read_bytes": "read_storage_gbps",
+    "write_bytes": "write_storage_gbps",
+}
+DISK_UNITS = {"Gbps": 1.0 / 8.0, "GBps": 1.0}  # factor to GB/s
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "run"
+
+
+def resolve_sources(
+    source: Path, cpu: Path | None = None, disk: Path | None = None
+) -> tuple[Path, Path | None, Path | None]:
+    """``source`` is the timings file, or a folder holding files with the default names."""
+    if source.is_dir():
+        folder = source
+        timings = folder / DEFAULT_TIMINGS
+        cpu = cpu or (folder / DEFAULT_CPU if (folder / DEFAULT_CPU).exists() else None)
+        disk = disk or (folder / DEFAULT_DISK if (folder / DEFAULT_DISK).exists() else None)
+    else:
+        timings = source
+    if not timings.exists():
+        raise FileNotFoundError(f"timings file not found: {timings}")
+    return timings, cpu, disk
+
+
+def import_run(
+    source: Path,
+    runs_dir: Path,
+    cpu_path: Path | None = None,
+    disk_path: Path | None = None,
+    label: str | None = None,
+    script: str | None = None,
+    host: str | None = None,
+    tags: list[str] | None = None,
+    disk_unit: str = "Gbps",
+    nthreads: int | None = None,
+    copy_raw: bool = False,
+) -> Path:
+    """Import one run and return its bundle folder."""
+    timings_path, cpu_path, disk_path = resolve_sources(Path(source), cpu_path, disk_path)
+    extra = {}
+    run_meta_path = timings_path.parent / RUN_META_FILE
+    if run_meta_path.exists():
+        extra = json.loads(run_meta_path.read_text())
+
+    timings = parse_timings(timings_path)
+    cpu_log = parse_cpu_log(cpu_path) if cpu_path else None
+    disk_log = parse_disk_log(disk_path) if disk_path else None
+
+    # Common time base: the CPU monitor start if there is one (as mantidprofiler does), else Mantid's.
+    t0_ns = timings.start_point_ns
+    if cpu_log is not None and cpu_log.start_epoch is not None:
+        t0_ns = int(round(cpu_log.start_epoch * 1e9))
+    offset_ns = timings.start_point_ns - t0_ns  # integers, so no precision is lost on epoch ns
+    records = timings.records
+    algorithms = pd.DataFrame(
+        {
+            "thread_id": records["thread_id"],
+            "name": records["name"],
+            "start": (records["start_ns"].to_numpy() + offset_ns) / 1e9,
+            "end": (records["end_ns"].to_numpy() + offset_ns) / 1e9,
+        }
+    )
+    algorithms = nest(algorithms)
+
+    t0 = t0_ns / 1e9
+    cpu = None
+    if cpu_log is not None and not cpu_log.samples.empty:
+        cpu = cpu_log.samples.assign(t=cpu_log.samples["t"] - t0)
+    disk = None
+    if disk_log is not None and not disk_log.samples.empty:
+        factor = DISK_UNITS[disk_unit]
+        disk = pd.DataFrame({"t": disk_log.samples["t"] - t0})
+        for raw_name, name in _DISK_COLUMNS.items():
+            disk[name] = disk_log.samples[raw_name] * factor
+
+    # MAX_THREAD in the timings header is the OpenMP limit of whichever thread logged the first
+    # algorithm, which can be a startup thread with a lower limit, so it may be wrong.
+    warnings = []
+    nthreads = int(nthreads or extra.get("nthreads") or timings.max_threads or 1)
+    if cpu is not None and cpu["cpu_percent"].max() > nthreads * 100.0 * 1.05:
+        warnings.append(
+            f"peak CPU {cpu['cpu_percent'].max():.0f}% is above {nthreads} threads x 100%: the thread count is "
+            f"probably wrong (MAX_THREAD header = {timings.max_threads}); re-import with --nthreads"
+        )
+    stats = compute_stats(algorithms, cpu, disk, nthreads)
+
+    ends = [algorithms["end"].max() if len(algorithms) else 0.0]
+    if cpu is not None:
+        ends.append(cpu["t"].iloc[-1])
+    duration = float(max(ends))
+    run_cpu_core_s = None
+    if cpu is not None and len(cpu) > 1:
+        run_cpu_core_s = float(np.sum(cpu["cpu_percent"].to_numpy()[1:] / 100.0 * np.diff(cpu["t"].to_numpy())))
+
+    start = datetime.fromtimestamp(t0, tz=timezone.utc)
+    label = label or extra.get("label") or timings_path.parent.name or timings_path.stem
+    run_id = f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}"
+    runs_dir = Path(runs_dir)
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = runs_dir / run_id
+    suffix = 1
+    while run_dir.exists():
+        suffix += 1
+        run_dir = runs_dir / f"{run_id}-{suffix}"
+    run_id = run_dir.name
+    run_dir.mkdir()
+
+    meta = {
+        "run_id": run_id,
+        "label": label,
+        "script": script or extra.get("script"),
+        "host": host or extra.get("host"),
+        "mantid_version": extra.get("mantid_version"),
+        "tags": sorted(set((tags or []) + list(extra.get("tags", [])))),
+        "notes": extra.get("notes"),
+        "start_epoch": t0,
+        "start_utc": start.isoformat(timespec="seconds"),
+        "duration_s": duration,
+        "nthreads": nthreads,
+        "header_max_threads": timings.max_threads,
+        "warnings": warnings,
+        "n_records": int(len(algorithms)),
+        "n_algorithms": int(algorithms["name"].nunique()) if len(algorithms) else 0,
+        "has_cpu": cpu is not None,
+        "has_disk": disk is not None,
+        "raw_disk_unit": disk_unit if disk is not None else None,
+        # whole-run CPU totals, additive across runs (fill factor = cpu_core_s / capacity_core_s)
+        "cpu_core_s": run_cpu_core_s,
+        "capacity_core_s": duration * nthreads if run_cpu_core_s is not None else None,
+        "sources": {
+            "timings": str(timings_path.resolve()),
+            "cpu": str(cpu_path.resolve()) if cpu_path else None,
+            "disk": str(disk_path.resolve()) if disk_path else None,
+            "skipped_timing_lines": timings.skipped_lines,
+        },
+        "imported_utc": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
+        "bundle_version": bundle.BUNDLE_VERSION,
+        "analysis_version": ANALYSIS_VERSION,
+        "dashboard_version": __version__,
+    }
+
+    bundle.write_table(run_dir, "algorithms", algorithms)
+    bundle.write_table(run_dir, "cpu", cpu)
+    bundle.write_table(run_dir, "disk", disk)
+    bundle.write_table(run_dir, "stats", stats)
+    if copy_raw:
+        raw_dir = run_dir / "raw"
+        raw_dir.mkdir()
+        for path in (timings_path, cpu_path, disk_path, run_meta_path if extra else None):
+            if path:
+                shutil.copy2(path, raw_dir / path.name)
+    bundle.write_meta(run_dir, meta)  # last: a folder only counts as a run once meta.json exists
+    return run_dir
+
+
+def reindex(runs_dir: Path, force: bool = False) -> list[str]:
+    """Rebuild stats.parquet for runs analysed with an older ANALYSIS_VERSION. Returns the run ids."""
+    rebuilt = []
+    for meta_path in sorted(Path(runs_dir).glob(f"*/{bundle.META_FILE}")):
+        run = bundle.RunBundle(meta_path.parent)
+        if not force and run.meta.get("analysis_version") == ANALYSIS_VERSION:
+            continue
+        nthreads = int(run.meta["nthreads"])  # may have been corrected by hand in meta.json
+        stats = compute_stats(run.algorithms, run.cpu, run.disk, nthreads)
+        bundle.write_table(run.dir, "stats", stats)
+        meta = dict(run.meta, analysis_version=ANALYSIS_VERSION)
+        if meta.get("cpu_core_s") is not None:
+            meta["capacity_core_s"] = meta["duration_s"] * nthreads
+        bundle.write_meta(run.dir, meta)
+        rebuilt.append(run.run_id)
+    return rebuilt
