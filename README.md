@@ -25,11 +25,15 @@ which rebuilds derived data after an analysis change.
 
 ### Import options worth knowing
 
-- `--nthreads N`: the number of threads available to the run. The default comes from `MAX_THREAD` in
-  the timings header, which Mantid takes from the thread that logged the first algorithm. That can be
-  a startup thread with a lower limit, so the header can be wrong. The importer warns when the peak
-  CPU exceeds the thread count. A wrong value distorts CPU utilisation and the fill factor. You can
-  also fix it later: edit `nthreads` in `meta.json`, then run `reindex --force`.
+- `--nthreads N`: the number of CPUs available to the run, shown as "CPUs available". It is the
+  capacity that CPU utilisation and the fill factor are measured against, not the number of threads
+  Mantid used. `scripts/profile_runs.py` records it in `run_meta.json` (the CPUs the process may run
+  on), which the importer uses. Failing that, it comes from `MAX_THREAD` in the timings header, which
+  Mantid takes from the thread that logged the first algorithm. That can be a startup thread with a
+  lower limit, so the header is often wrong. The importer warns when the peak CPU is clearly more than
+  the count allows: by over 5% for a count from the header, over 25% for one that was given, since
+  the CPU monitor can overshoot a little. You can also fix the count later: edit `nthreads` in
+  `meta.json`, then run `reindex --force`, which also redoes the warning.
 - `--disk-unit GBps`: use this if the run was recorded with `mantidprofiler --bytes`. The disk log
   doesn't record its unit.
 - `--copy-raw`: keep the original files inside the bundle.

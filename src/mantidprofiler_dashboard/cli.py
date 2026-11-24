@@ -77,7 +77,11 @@ def main(argv=None) -> None:
     p.add_argument(
         "--disk-unit", choices=["Gbps", "GBps"], default="Gbps", help="unit of the disk log (GBps if recorded --bytes)"
     )
-    p.add_argument("--nthreads", type=int, help="threads available to the run (default: MAX_THREAD from timings)")
+    p.add_argument(
+        "--nthreads",
+        type=int,
+        help="CPUs available to the run (default: run_meta.json, else MAX_THREAD from the timings header)",
+    )
     p.add_argument("--copy-raw", action="store_true", help="keep a copy of the raw files in the bundle")
     p.set_defaults(func=_import)
 

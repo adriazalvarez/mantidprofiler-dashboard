@@ -58,6 +58,37 @@ def resolve_sources(
     return timings, cpu, disk
 
 
+# Peak CPU can be a little above what the CPUs can deliver without anything being wrong: the CPU
+# monitor adds up the usage of the process and its children, which it samples at slightly different
+# moments. So only an excess beyond these margins is reported.
+GUESSED_CPU_MARGIN = 1.05  # CPU count taken from the MAX_THREAD header, which is often wrong
+GIVEN_CPU_MARGIN = 1.25  # CPU count given with --nthreads, in run_meta.json, or fixed by hand in meta.json
+
+
+def cpu_count_warnings(cpu: pd.DataFrame | None, nthreads: int, header_max_threads: int) -> list[str]:
+    """Warn when the run used clearly more CPU than ``nthreads`` CPUs can deliver.
+
+    MAX_THREAD in the timings header is the OpenMP limit of whichever thread logged the first
+    algorithm, which can be a startup thread with a lower limit, so a count that equals it is treated
+    as a guess and checked more strictly than one that was given.
+    """
+    if cpu is None or cpu.empty:
+        return []
+    peak = float(cpu["cpu_percent"].max())
+    if nthreads == (header_max_threads or 1):
+        if peak > nthreads * 100.0 * GUESSED_CPU_MARGIN:
+            return [
+                f"peak CPU {peak:.0f}% is more than {nthreads} CPU(s) can deliver, and that count is only the "
+                "MAX_THREAD header of the timings file: re-import with --nthreads"
+            ]
+    elif peak > nthreads * 100.0 * GIVEN_CPU_MARGIN:
+        return [
+            f"peak CPU {peak:.0f}% is well above what {nthreads} CPU(s) can deliver: check the CPU count "
+            "(--nthreads, run_meta.json, or nthreads in meta.json followed by reindex --force)"
+        ]
+    return []
+
+
 def import_run(
     source: Path,
     runs_dir: Path,
@@ -109,15 +140,8 @@ def import_run(
         for raw_name, name in _DISK_COLUMNS.items():
             disk[name] = disk_log.samples[raw_name] * factor
 
-    # MAX_THREAD in the timings header is the OpenMP limit of whichever thread logged the first
-    # algorithm, which can be a startup thread with a lower limit, so it may be wrong.
-    warnings = []
     nthreads = int(nthreads or extra.get("nthreads") or timings.max_threads or 1)
-    if cpu is not None and cpu["cpu_percent"].max() > nthreads * 100.0 * 1.05:
-        warnings.append(
-            f"peak CPU {cpu['cpu_percent'].max():.0f}% is above {nthreads} threads x 100%: the thread count is "
-            f"probably wrong (MAX_THREAD header = {timings.max_threads}); re-import with --nthreads"
-        )
+    warnings = cpu_count_warnings(cpu, nthreads, timings.max_threads)
     stats = compute_stats(algorithms, cpu, disk, nthreads)
 
     ends = [algorithms["end"].max() if len(algorithms) else 0.0]
@@ -190,7 +214,8 @@ def import_run(
 
 
 def reindex(runs_dir: Path, force: bool = False) -> list[str]:
-    """Rebuild stats.parquet for runs analysed with an older ANALYSIS_VERSION. Returns the run ids."""
+    """Rebuild stats.parquet and the CPU count warnings for runs analysed with an older
+    ANALYSIS_VERSION (every run with ``force``). Returns the run ids."""
     rebuilt = []
     for meta_path in sorted(Path(runs_dir).glob(f"*/{bundle.META_FILE}")):
         run = bundle.RunBundle(meta_path.parent)
@@ -200,6 +225,8 @@ def reindex(runs_dir: Path, force: bool = False) -> list[str]:
         stats = compute_stats(run.algorithms, run.cpu, run.disk, nthreads)
         bundle.write_table(run.dir, "stats", stats)
         meta = dict(run.meta, analysis_version=ANALYSIS_VERSION)
+        # the CPU count check is the only warning so far; redo it, as nthreads may have changed
+        meta["warnings"] = cpu_count_warnings(run.cpu, nthreads, int(meta.get("header_max_threads") or 0))
         if meta.get("cpu_core_s") is not None:
             meta["capacity_core_s"] = meta["duration_s"] * nthreads
         bundle.write_meta(run.dir, meta)

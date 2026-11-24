@@ -29,7 +29,7 @@ COLUMN_DEFS = [
         "valueFormatter": _fmt(".1f"),
         "filter": "agNumberColumnFilter",
     },
-    {"field": "nthreads", "headerName": "Threads", "filter": "agNumberColumnFilter"},
+    {"field": "nthreads", "headerName": "CPUs available", "filter": "agNumberColumnFilter"},
     {"field": "n_algorithms", "headerName": "Algorithms", "filter": "agNumberColumnFilter"},
     {"field": "n_records", "headerName": "Records", "filter": "agNumberColumnFilter"},
     {
@@ -161,7 +161,7 @@ def run_details(row: dict | None) -> list:
         ("Script", row.get("script") or "–"),
         ("Start (UTC)", _start(row.get("start_utc"))),
         ("Duration", _number(row.get("duration_s"), ".1f", " s")),
-        ("Threads", _number(row.get("nthreads"), "d")),
+        ("CPUs available", _number(row.get("nthreads"), "d")),
         ("Algorithms", _number(row.get("n_algorithms"), "d")),
         ("Records", _number(row.get("n_records"), "d")),
         ("Fill factor", _number(row.get("fill_factor"), ".1%")),
