@@ -1,0 +1,60 @@
+[project]
+name = "mantidprofiler-dashboard"
+description = "Browse, merge and compare mantidprofiler runs in a plotly Dash web UI"
+version = "0.1.0"
+requires-python = ">=3.11"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+  "numpy",
+  "pandas>=2.2",
+  "pyarrow>=15",
+  "plotly>=6.0",
+  "dash>=2.17",
+  "dash-ag-grid>=31",
+]
+
+[project.scripts]
+mantidprofiler-dashboard = "mantidprofiler_dashboard.cli:main"
+
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# https://beta.ruff.rs/docs/rules/
+select = ["A", "ARG", "BLE", "E", "F", "I", "PT"]
+
+[tool.pixi.workspace]
+channels = ["conda-forge", "mantid"]
+platforms = ["linux-64"]
+
+[tool.pixi.pypi-dependencies]
+mantidprofiler-dashboard = { path = ".", editable = true }
+
+[tool.pixi.dependencies]
+python = ">=3.11"
+numpy = "*"
+pandas = ">=2.2"
+pyarrow = ">=15"
+plotly = ">=6.0"
+dash = ">=2.17"
+dash-ag-grid = ">=35.3.0,<36"
+# used by scripts/profile_runs.py, not by the package
+mantid = ">=6.10"
+mantidprofiler = ">=1.4"
+
+[tool.pixi.feature.developer.dependencies]
+pre-commit = "*"
+
+[tool.pixi.environments]
+default = { features = ["developer"], solve-group = "default" }
+
+[tool.pixi.tasks]
+serve = "mantidprofiler-dashboard serve"

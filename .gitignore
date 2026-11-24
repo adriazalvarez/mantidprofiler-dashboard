@@ -1,0 +1,12 @@
+# python
+__pycache__/
+*.egg-info/
+build/
+dist/
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+# run bundles are user data, keep them out of the repo
+runs/
+# editor settings
+.vscode/

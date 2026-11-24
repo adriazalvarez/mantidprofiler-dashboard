@@ -1,0 +1,97 @@
+# mantidprofiler-dashboard
+
+A web dashboard to browse, merge and compare runs recorded with
+[mantidprofiler](https://github.com/mantidproject/mantid-profiler). You pick runs from a table. Each
+figure either merges the selected runs or shows one of them.
+
+## Quick start
+
+```bash
+pixi install
+
+# 1. record runs with mantidprofiler, keeping the raw files (--noclean)
+#    (needs performancelog.write = On in ~/.mantid/Mantid.user.properties)
+python reduce.py & mantidprofiler $! --noclean --mintime 0
+
+# 2. import them: a folder with the default file names, or the timings file plus --cpu/--disk
+pixi run mantidprofiler-dashboard import path/to/run_folder --label reduce-v1 --script reduce.py --tag nightly
+
+# 3. browse
+pixi run mantidprofiler-dashboard serve        # http://127.0.0.1:8050
+```
+
+All commands take `--runs-dir` (default `./runs`). The other commands are `list`, and `reindex`,
+which rebuilds derived data after an analysis change.
+
+### Import options worth knowing
+
+- `--nthreads N`: the number of threads available to the run. The default comes from `MAX_THREAD` in
+  the timings header, which Mantid takes from the thread that logged the first algorithm. That can be
+  a startup thread with a lower limit, so the header can be wrong. The importer warns when the peak
+  CPU exceeds the thread count. A wrong value distorts CPU utilisation and the fill factor. You can
+  also fix it later: edit `nthreads` in `meta.json`, then run `reindex --force`.
+- `--disk-unit GBps`: use this if the run was recorded with `mantidprofiler --bytes`. The disk log
+  doesn't record its unit.
+- `--copy-raw`: keep the original files inside the bundle.
+- A `run_meta.json` next to the raw files can supply `script`, `host`, `mantid_version`, `tags`,
+  `nthreads`, `label` and `notes`.
+
+## Design
+
+```
+src/mantidprofiler_dashboard/
+  io/raw.py        parsers for the three raw formats (the contract with Mantid and mantidprofiler)
+  io/bundle.py     run bundles on disk
+  ingest.py        raw files -> bundle; reindex
+  analysis/        pure functions on DataFrames: call tree, self intervals, stats, merge
+  store.py         folder of bundles (RunStore) and the runs a figure works on (Selection)
+  figures/         figure registry and one module per figure
+  app/             Dash app, generated from the registry
+  cli.py           import / list / reindex / serve
+```
+
+**Run bundles.** Each run is a folder: `meta.json` and Parquet tables (`algorithms`, `cpu`, `disk`,
+`stats`). All times are seconds from the run start. The catalog only reads `meta.json`. The tables
+are loaded when a figure needs them.
+
+**Merging.** `stats.parquet` holds one row per algorithm. Every column can be summed (or is a
+min/max): calls, total and self time, CPU core-seconds and capacity, memory and disk integrals over
+self time. Merging a selection is a `groupby` with the rules in `analysis.stats.AGGREGATIONS`.
+Ratios (utilisation, mean time per call, disk rate) are calculated only afterwards, from the sums.
+This makes merges exact, with no averages of averages, and correct across machines with different
+thread counts.
+
+**Self time and attribution.** Self time is the algorithm's interval minus the union of its
+children's intervals, so it is never negative. CPU and disk samples are averages over the interval
+since the previous sample, so they are integrated as steps.
+
+**Call tree.** A record is nested under the innermost record on the same thread that contains it in
+time. Children that Mantid runs on worker threads therefore show up as roots of their own thread.
+Exact nesting would need Mantid to record each algorithm's parent.
+
+### Adding a figure
+
+Create `figures/my_figure.py`:
+
+```python
+from mantidprofiler_dashboard.figures.registry import Param, register
+
+@register("my_figure", "My figure", scope="multi",  # or "single": one run at a time
+          params=(Param("top_n", "Top algorithms", "int", 20),))
+def my_figure(selection, top_n):
+    merged = selection.merged        # one row per algorithm over the selected runs
+    ...
+    return fig                       # a plotly go.Figure
+```
+
+Then import it in `figures/__init__.py`. The tab and its controls appear in the dashboard without
+any change to the app.
+
+## Known limitations
+
+- **Disk resolution:** disk samples are about 0.05 s apart, so algorithms shorter than that can be
+  credited with I/O from their neighbours.
+- **Concurrent algorithms:** CPU and disk are measured per process. When algorithms overlap on
+  different threads, each is credited with the whole process's usage.
+- **Timeline size:** the timeline draws one bar per algorithm call in a single trace. Very large runs
+  (around 10⁵ calls) will be slow to draw; use "Hide algorithms shorter than".
