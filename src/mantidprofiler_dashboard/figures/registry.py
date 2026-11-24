@@ -13,6 +13,7 @@ from typing import Any, Callable, Literal
 
 import plotly.graph_objects as go
 
+from mantidprofiler_dashboard.figures.theme import TEMPLATE
 from mantidprofiler_dashboard.store import Selection
 
 Scope = Literal["single", "multi"]  # one run at a time, or any number of runs merged
@@ -84,5 +85,5 @@ def message_figure(text: str) -> go.Figure:
     fig.add_annotation(text=text, showarrow=False, xref="paper", yref="paper", x=0.5, y=0.5, font={"size": 16})
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
-    fig.update_layout(template="plotly_white", height=300)
+    fig.update_layout(template=TEMPLATE, height=300)
     return fig

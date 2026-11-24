@@ -1,0 +1,242 @@
+"""Page structure. Elements get class names only; how they look is in ``assets/style.css``.
+
+The layout is generated from the figure registry, so this module does not change when figures are
+added.
+"""
+
+from __future__ import annotations
+
+import dash_ag_grid as dag
+from dash import dcc, html
+
+from mantidprofiler_dashboard.figures import REGISTRY
+from mantidprofiler_dashboard.figures.registry import FigureSpec, Param
+
+
+def _fmt(spec: str) -> dict:
+    return {"function": f"params.value == null ? '' : d3.format('{spec}')(params.value)"}
+
+
+# Default column order; columns can still be dragged around in the table.
+COLUMN_DEFS = [
+    {"field": "label", "headerName": "Run", "pinned": "left", "minWidth": 200},
+    {"field": "run_id", "headerName": "Run id", "minWidth": 220},
+    {"field": "script", "minWidth": 200},
+    {"field": "start_utc", "headerName": "Start (UTC)", "minWidth": 180},
+    {
+        "field": "duration_s",
+        "headerName": "Duration (s)",
+        "valueFormatter": _fmt(".1f"),
+        "filter": "agNumberColumnFilter",
+    },
+    {"field": "nthreads", "headerName": "Threads", "filter": "agNumberColumnFilter"},
+    {"field": "n_algorithms", "headerName": "Algorithms", "filter": "agNumberColumnFilter"},
+    {"field": "n_records", "headerName": "Records", "filter": "agNumberColumnFilter"},
+    {
+        "field": "fill_factor",
+        "headerName": "Fill factor",
+        "valueFormatter": _fmt(".1%"),
+        "filter": "agNumberColumnFilter",
+    },
+    {"field": "mantid_version", "headerName": "Mantid"},
+    {"field": "host"},
+    {"field": "tags"},
+    {"field": "warnings", "tooltipField": "warnings"},
+]
+
+
+# ---------------------------------------------------------------- building blocks
+
+
+def panel(title: str, *children, actions: list | None = None, class_name: str = "") -> html.Section:
+    """A card with a header row (title on the left, ``actions`` on the right) and a body."""
+    header = html.Div(
+        [html.H2(title, className="panel-title"), html.Div(actions or [], className="panel-actions")],
+        className="panel-header",
+    )
+    return html.Section([header, html.Div(list(children), className="panel-body")], className=f"panel {class_name}")
+
+
+def field(label: str, control, **kwargs) -> html.Label:
+    """A control with its label in front."""
+    return html.Label([html.Span(label, className="field-label"), control], className="field", **kwargs)
+
+
+def toolbar(*children, **kwargs) -> html.Div:
+    """A row of controls that wraps when it runs out of space."""
+    return html.Div(list(children), className="toolbar", **kwargs)
+
+
+# ---------------------------------------------------------------- figure controls
+
+
+def control_for(spec: FigureSpec, param: Param):
+    """The UI control of one figure parameter."""
+    control_id = {"type": "param", "figure": spec.id, "name": param.name}
+    if param.kind == "bool":
+        return dcc.Checklist(
+            id=control_id,
+            options=[{"label": param.label, "value": "on"}],
+            value=["on"] if param.default else [],
+            inline=True,
+            className="field field-check",
+        )
+    if param.kind == "choice":
+        control = dcc.Dropdown(
+            id=control_id,
+            options=[{"label": label, "value": value} for label, value in param.choices],
+            value=param.default,
+            clearable=False,
+            className="control-select",
+        )
+    else:
+        control = dcc.Input(
+            id=control_id,
+            type="number",
+            value=param.default,
+            min=param.minimum,
+            max=param.maximum,
+            step=param.step if param.step is not None else ("any" if param.kind == "float" else 1),
+            debounce=True,
+            className="control-number",
+        )
+    return field(param.label, control)
+
+
+def controls_for(spec: FigureSpec) -> list:
+    return [control_for(spec, p) for p in spec.params]
+
+
+# ---------------------------------------------------------------- page
+
+
+def runs_panel() -> html.Section:
+    grid = dag.AgGrid(
+        id="runs-grid",
+        className="runs-grid",
+        columnDefs=COLUMN_DEFS,
+        rowData=[],
+        getRowId="params.data.run_id",
+        defaultColDef={"sortable": True, "resizable": True, "filter": True, "floatingFilter": True},
+        dashGridOptions={
+            # click selects a row, ctrl-click adds or removes one, shift-click selects a range;
+            # dragging across rows selects them too (assets/drag_select.js)
+            "rowSelection": {
+                "mode": "multiRow",
+                "checkboxes": False,
+                "headerCheckbox": True,
+                "enableClickSelection": True,
+            },
+            # the column that holds the select-all checkbox: narrow, and first
+            "selectionColumnDef": {"pinned": "left", "width": 44, "minWidth": 44, "maxWidth": 44, "resizable": False},
+            "tooltipShowDelay": 300,
+        },
+        style={"height": "100%"},  # the grid fills its panel; the panel's size is set in the stylesheet
+    )
+    return panel(
+        "Runs",
+        grid,
+        actions=[html.Span(id="run-count", className="muted"), html.Button("Rescan folder", id="rescan", n_clicks=0)],
+        class_name="runs-panel",
+    )
+
+
+def _number(value, spec: str, unit: str = "") -> str:
+    return "–" if value is None else f"{value:{spec}}{unit}"
+
+
+def _start(value: str | None) -> str:
+    # 2026-11-19T14:40:32+00:00 -> 2026-11-19 14:40:32
+    return "–" if not value else value.replace("T", " ").split("+")[0]
+
+
+def run_details(row: dict | None) -> list:
+    """Children of the run details panel: what the table knows about one run."""
+    if row is None:
+        return [html.P("Click a run in the table to see its details here.", className="muted run-details-empty")]
+    tags = [t for t in (row.get("tags") or "").split(", ") if t]
+    warnings = [w for w in (row.get("warnings") or "").split(" | ") if w]
+    logs = [name for name, present in (("CPU", row.get("has_cpu")), ("disk", row.get("has_disk"))) if present]
+    facts = [
+        ("Script", row.get("script") or "–"),
+        ("Start (UTC)", _start(row.get("start_utc"))),
+        ("Duration", _number(row.get("duration_s"), ".1f", " s")),
+        ("Threads", _number(row.get("nthreads"), "d")),
+        ("Algorithms", _number(row.get("n_algorithms"), "d")),
+        ("Records", _number(row.get("n_records"), "d")),
+        ("Fill factor", _number(row.get("fill_factor"), ".1%")),
+        ("Mantid", row.get("mantid_version") or "–"),
+        ("Host", row.get("host") or "–"),
+        ("Logs", " and ".join(logs) or "none"),
+    ]
+    header = html.Div(
+        [
+            html.H2(row.get("label") or row["run_id"], className="panel-title"),
+            html.Code(row["run_id"], className="run-id"),
+            *[html.Span(tag, className="chip") for tag in tags],
+        ],
+        className="run-details-header",
+    )
+    body = html.Dl(
+        [
+            # the script name is long, so it gets two columns; the tooltip shows it whole if it still does not fit
+            html.Div(
+                [html.Dt(name), html.Dd(value, title=value)],
+                className="fact fact--wide" if name == "Script" else "fact",
+            )
+            for name, value in facts
+        ],
+        className="facts",
+    )
+    children = [header, body]
+    if warnings:
+        children.append(html.Ul([html.Li(w) for w in warnings], className="run-warnings"))
+    return children
+
+
+def details_panel() -> html.Section:
+    return html.Section(run_details(None), id="run-details", className="panel run-details")
+
+
+def figure_panel() -> html.Section:
+    specs = list(REGISTRY.values())
+    tabs = dcc.Tabs(
+        id="figure-tabs",
+        value=specs[0].id,
+        className="figure-tabs",
+        children=[
+            dcc.Tab(label=s.title, value=s.id, className="figure-tab", selected_className="figure-tab--selected")
+            for s in specs
+        ],
+    )
+    single_run = field(
+        "Run", dcc.Dropdown(id="single-run", clearable=False, className="control-select control-select--wide")
+    )
+    return html.Section(
+        [
+            tabs,
+            html.P(id="figure-description", className="figure-description"),
+            toolbar(
+                html.Div(single_run, id="single-run-box", hidden=True), html.Div(id="controls", className="toolbar")
+            ),
+            dcc.Loading(
+                dcc.Graph(id="figure", className="figure", config={"scrollZoom": True, "displaylogo": False}),
+                type="dot",
+                color="var(--accent)",
+            ),
+        ],
+        className="panel figure-panel",
+    )
+
+
+def build_layout() -> html.Div:
+    return html.Div(
+        [
+            html.Header(html.H1("Mantid profiler dashboard", className="app-title"), className="app-header"),
+            html.Div(
+                [html.Aside(runs_panel()), html.Main([details_panel(), figure_panel()], className="main-column")],
+                className="workspace",
+            ),
+        ],
+        className="app",
+    )

@@ -9,6 +9,7 @@ from plotly.subplots import make_subplots
 from mantidprofiler_dashboard.analysis.stats import self_intervals
 from mantidprofiler_dashboard.figures.colors import algorithm_rgb, text_color_for
 from mantidprofiler_dashboard.figures.registry import Param, message_figure, register
+from mantidprofiler_dashboard.figures.theme import TEMPLATE
 from mantidprofiler_dashboard.store import Selection
 
 
@@ -131,7 +132,7 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
     fig.update_yaxes(title_text="Thread · depth", row=3, col=1)
     fig.update_xaxes(title_text="Time (s)", row=3, col=1)
     fig.update_layout(
-        template="plotly_white",
+        template=TEMPLATE,
         height=900,
         hovermode="closest",
         uniformtext={"minsize": 8, "mode": "hide"},  # hide names that do not fit in their bar

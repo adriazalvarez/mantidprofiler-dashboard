@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 
 from mantidprofiler_dashboard.figures.colors import run_colors
 from mantidprofiler_dashboard.figures.registry import Param, message_figure, register
+from mantidprofiler_dashboard.figures.theme import TEMPLATE
 from mantidprofiler_dashboard.store import Selection
 
 METRICS = {"self_s": "Self time", "total_s": "Total time (children included)"}
@@ -75,7 +76,7 @@ def ranking(selection: Selection, metric: str, top_n: int, split_by_run: bool) -
     )
     fig.update_layout(
         barmode="stack",
-        template="plotly_white",
+        template=TEMPLATE,
         height=max(400, 22 * len(names) + 160),
         xaxis={"title": {"text": METRICS[metric] + " (s)"}},
         xaxis2={"title": {"text": "Cumulative share (%)"}, "overlaying": "x", "side": "top", "range": [0, 100]},

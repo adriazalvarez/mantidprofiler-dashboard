@@ -1,0 +1,33 @@
+"""The look of every figure: fonts, background, axes, hover labels. Data colours stay in ``colors.py``.
+
+Keep the values here in step with the tokens at the top of ``app/assets/style.css``, so the figures
+sit in the page without a visible seam.
+"""
+
+from __future__ import annotations
+
+import plotly.graph_objects as go
+import plotly.io as pio
+
+FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+TEXT = "#1f2430"  # --text
+MUTED = "#5f6675"  # --text-muted
+GRID = "#eceef2"  # a step lighter than --border
+SURFACE = "#ffffff"  # --surface
+
+pio.templates["dashboard"] = go.layout.Template(
+    layout={
+        "font": {"family": FONT, "size": 13, "color": TEXT},
+        "title": {"font": {"size": 15}, "x": 0, "xanchor": "left"},
+        "paper_bgcolor": SURFACE,
+        "plot_bgcolor": SURFACE,
+        "margin": {"l": 60, "r": 24, "t": 48, "b": 48},
+        "xaxis": {"gridcolor": GRID, "zerolinecolor": GRID, "linecolor": GRID, "title": {"font": {"color": MUTED}}},
+        "yaxis": {"gridcolor": GRID, "zerolinecolor": GRID, "linecolor": GRID, "title": {"font": {"color": MUTED}}},
+        "legend": {"font": {"color": MUTED}},
+        "hoverlabel": {"font": {"family": FONT, "size": 12}, "bordercolor": GRID},
+    }
+)
+
+# plotly_white for the defaults, then our overrides on top
+TEMPLATE = "plotly_white+dashboard"

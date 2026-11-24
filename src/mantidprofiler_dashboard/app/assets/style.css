@@ -1,0 +1,369 @@
+/*
+ * Look of the dashboard. Dash serves every file in this folder automatically.
+ * With `mantidprofiler-dashboard serve --debug`, saving this file restyles the open page without a reload.
+ *
+ * Change the tokens first: almost every rule below is built from them.
+ * The figures have their own copy of the font and text colours in figures/theme.py.
+ */
+
+/* ------------------------------------------------------------------ tokens */
+
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-size: 14px;
+
+  --bg: #f4f5f7;          /* page */
+  --surface: #ffffff;     /* panels */
+  --surface-sunken: #f8f9fb;
+  --border: #e2e5ea;
+  --text: #1f2430;
+  --text-muted: #5f6675;
+  --accent: #2f6fdf;
+  --accent-hover: #2559b8;
+  --accent-soft: #e8f0fd;
+  --warning-text: #7a4a00;
+  --warning-bg: #fff4e0;
+
+  --radius: 8px;
+  --radius-sm: 6px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.07);
+  --gap: 16px;
+  --header-height: 56px;
+  --runs-width: minmax(340px, 38%);
+}
+
+/*
+ * Dash 4's own components (dropdowns, checklists, inputs) read these variables.
+ * Dash declares them on :root after this file loads, so the doubled selector is needed to win.
+ */
+:root:root {
+  --Dash-Fill-Interactive-Strong: var(--accent);
+  --Dash-Fill-Interactive-Weak: var(--accent-soft);
+  --Dash-Text-Primary: var(--text);
+  --Dash-Text-Strong: var(--text);
+  --Dash-Text-Weak: var(--text-muted);
+  --Dash-Stroke-Weak: var(--border);
+}
+
+/* ------------------------------------------------------------------ page */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--font-size);
+  line-height: 1.45;
+}
+
+.app {
+  min-height: 100vh;
+}
+
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  height: var(--header-height);
+  padding: 0 calc(var(--gap) * 1.5);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: var(--runs-width) minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--gap);
+  align-items: start;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* ------------------------------------------------------------------ panels */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 12px var(--gap);
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.panel-actions .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-body {
+  padding: var(--gap);
+}
+
+/* The runs table stays in view while the figure scrolls. */
+.runs-panel {
+  position: sticky;
+  top: calc(var(--header-height) + var(--gap));
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--header-height) - 2 * var(--gap));
+}
+
+.runs-panel .panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+
+.figure-panel {
+  padding: 0 var(--gap) var(--gap);
+}
+
+/* ------------------------------------------------------------------ runs table (AG Grid) */
+
+.runs-grid {
+  --ag-font-family: var(--font);
+  --ag-font-size: 13px;
+  --ag-accent-color: var(--accent);
+  --ag-foreground-color: var(--text);
+  --ag-border-color: var(--border);
+  --ag-header-background-color: var(--surface-sunken);
+  --ag-selected-row-background-color: var(--accent-soft);
+  --ag-wrapper-border: none;
+  --ag-wrapper-border-radius: 0 0 var(--radius) var(--radius);
+}
+
+/* rows under a click-and-drag, before the mouse is released (drag_select.js) */
+.runs-grid .ag-row.row-drag-preview {
+  background-color: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* ------------------------------------------------------------------ run details */
+
+.main-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.run-details {
+  padding: 14px var(--gap);
+}
+
+.run-details-empty {
+  margin: 0;
+}
+
+.run-details-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+}
+
+.run-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.chip {
+  padding: 1px 8px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+
+.fact {
+  min-width: 0;
+}
+
+.fact--wide {
+  grid-column: span 2;
+}
+
+.fact dt {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.fact dd {
+  margin: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-warnings {
+  margin: 12px 0 0;
+  padding: 8px 12px 8px 28px;
+  font-size: 13px;
+  color: var(--warning-text);
+  background: var(--warning-bg);
+  border-radius: var(--radius-sm);
+}
+
+/* ------------------------------------------------------------------ figure tabs */
+
+/* Dash's tab rules are up to five classes deep, hence !important on the borders. */
+.app .figure-tabs {
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.app .figure-tab {
+  flex: 0 0 auto;
+  padding: 14px 14px 12px;
+  background: transparent;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  color: var(--text-muted);
+  font-weight: 500;
+  transition: color 120ms, border-color 120ms;
+}
+
+.app .figure-tab:hover {
+  color: var(--text);
+  background: transparent;
+}
+
+.app .figure-tab--selected,
+.app .figure-tab--selected:hover {
+  color: var(--accent);
+  background: transparent;
+  border-bottom-color: var(--accent) !important;
+}
+
+.figure-description {
+  margin: 12px 0;
+  max-width: 80ch;
+  color: var(--text-muted);
+}
+
+.figure {
+  margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------ controls */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.field-label {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.control-select {
+  min-width: 220px;
+}
+
+.control-select--wide {
+  min-width: 320px;
+}
+
+.control-number {
+  width: 96px;
+}
+
+button {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms, border-color 120ms;
+}
+
+button:hover {
+  background: var(--surface-sunken);
+  border-color: var(--text-muted);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ narrow screens */
+
+@media (max-width: 1000px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .runs-panel {
+    position: static;
+    height: 60vh;
+  }
+}

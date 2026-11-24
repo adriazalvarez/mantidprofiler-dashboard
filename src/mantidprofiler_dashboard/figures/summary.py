@@ -7,6 +7,7 @@ import plotly.graph_objects as go
 
 from mantidprofiler_dashboard.figures.colors import algorithm_color
 from mantidprofiler_dashboard.figures.registry import Param, message_figure, register
+from mantidprofiler_dashboard.figures.theme import TEMPLATE
 from mantidprofiler_dashboard.store import Selection
 
 
@@ -46,7 +47,7 @@ def bubbles(selection: Selection, log_x: bool, max_bubble_px: int = 60) -> go.Fi
         )
     )
     fig.update_layout(
-        template="plotly_white",
+        template=TEMPLATE,
         height=650,
         xaxis={"title": {"text": "Number of calls"}, "type": "log" if log_x else "linear"},
         yaxis={"title": {"text": "Mean time per call (s)"}, "type": "log"},
@@ -123,7 +124,7 @@ def bottlenecks(selection: Selection, min_self_s: float, disk_decades: int, max_
             annotation_position="top right",
         )
     fig.update_layout(
-        template="plotly_white",
+        template=TEMPLATE,
         height=650,
         xaxis={"title": {"text": "Self time (s)"}, "type": "log"},
         yaxis={"title": {"text": "CPU utilisation during self time (% of available cores)"}, "range": [0, 105]},
