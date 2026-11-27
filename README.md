@@ -4,6 +4,9 @@ A web dashboard to browse, merge and compare runs recorded with
 [mantidprofiler](https://github.com/mantidproject/mantid-profiler). You pick runs from a table. Each
 figure either merges the selected runs or shows one of them.
 
+New users should start with the [user guide](guide/USER_GUIDE.md): recording and importing runs,
+the dashboard and its figures, and the files a run produces.
+
 ## Quick start
 
 ```bash
@@ -20,8 +23,9 @@ pixi run mantidprofiler-dashboard import path/to/run_folder --label reduce-v1 --
 pixi run mantidprofiler-dashboard serve        # http://127.0.0.1:8050
 ```
 
-All commands take `--runs-dir` (default `./runs`). The other commands are `list`, and `reindex`,
-which rebuilds derived data after an analysis change.
+Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir` before the command:
+`mantidprofiler-dashboard --runs-dir path/to/runs serve`. The other commands are `list`, and
+`reindex`, which rebuilds derived data after an analysis change.
 
 ### Import options worth knowing
 
