@@ -31,7 +31,7 @@ import socket
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 
@@ -39,6 +39,7 @@ TIMINGS = "algotimeregister.out"
 CPU_LOG = "mantidprofile.txt"
 DISK_LOG = "mantiddisk.txt"
 RUN_META = "run_meta.json"
+SESSION_META = "session.json"  # in the batch folder, one per batch (= one session in the dashboard)
 CHILD_LOG = "child.log"
 LIST_MARK = "TESTCLASS:"
 SKIP_MARK = "SKIPPED:"
@@ -262,6 +263,23 @@ def list_main(mantid_src: Path, module: str) -> None:
 # ---------------------------------------------------------------- command line
 
 
+def write_session_meta(batch_dir: Path, started: datetime, args: argparse.Namespace, targets: list[str]) -> None:
+    """The batch is one session in the dashboard: describe it for ``mantidprofiler-dashboard import``.
+    A benchmark service would write the same file, adding e.g. commit_sha and runner_image."""
+    batch_dir.mkdir(parents=True, exist_ok=True)
+    session = {
+        "created_utc": started.astimezone(timezone.utc).isoformat(timespec="seconds"),
+        "host": socket.gethostname(),
+        "source": "profile_runs",
+        "targets": targets,
+        "repeat": args.repeat,
+        "target_files": [str(f.resolve()) for f in args.file],
+    }
+    if args.session_label:
+        session["label"] = args.session_label
+    (batch_dir / SESSION_META).write_text(json.dumps(session, indent=2) + "\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("targets", nargs="*", help="scripts (*.py), Module or Module.Class system tests")
@@ -275,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("MANTID_SRC"),
         help="mantid source checkout, needed for system tests (default: $MANTID_SRC)",
     )
+    parser.add_argument("--session-label", help="name of this batch's session in the dashboard")
     args = parser.parse_args(argv)
 
     mantid_src = args.mantid_src.expanduser().resolve() if args.mantid_src else None
@@ -282,7 +301,9 @@ def main(argv: list[str] | None = None) -> int:
     if not targets:
         parser.error("no targets given")
 
-    batch_dir = args.out / datetime.now().strftime("%Y%m%dT%H%M%S")
+    started = datetime.now()
+    batch_dir = args.out / started.strftime("%Y%m%dT%H%M%S")
+    write_session_meta(batch_dir, started, args, targets)
     failed = []
     for target in targets:
         for repeat in range(args.repeat):

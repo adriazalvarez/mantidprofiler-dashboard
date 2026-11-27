@@ -20,9 +20,21 @@ LOG = logging.getLogger(__name__)
 ASSETS = Path(__file__).with_name("assets")
 
 
-def catalog_rows(store: RunStore) -> list[dict]:
-    catalog = store.catalog()
+def catalog_rows(store: RunStore, session_id: str | None) -> list[dict]:
+    if session_id is None:
+        return []
+    catalog = store.catalog(session_id)
     return catalog.astype(object).where(catalog.notna(), None).to_dict("records")
+
+
+def session_options(store: RunStore) -> list[dict]:
+    """Dropdown entries, newest session first: label, number of runs and date."""
+    options = []
+    for s in store.sessions():
+        date = (s.get("created_utc") or "")[:10]
+        text = f"{s['label']} · {s['n_runs']} run(s)" + (f" · {date}" if date else "")
+        options.append({"label": text, "value": s["session_id"]})
+    return options
 
 
 def _seconds(value) -> float | None:
@@ -43,10 +55,10 @@ def render_figure(
     spec = REGISTRY.get(figure_id)
     if spec is None:
         return message_figure(f"Unknown figure {figure_id!r}")
-    run_ids = [row["run_id"] for row in (selected_rows or [])]
+    keys = [row["key"] for row in (selected_rows or [])]
     if spec.scope == "single":
-        run_ids = [single_run] if single_run in run_ids else run_ids[:1]
-    if not run_ids:
+        keys = [single_run] if single_run in keys else keys[:1]
+    if not keys:
         return message_figure("Select one or more runs in the table")
     # controls of a previous tab can still be on the page while the new tab's controls load
     values = {pid["name"]: value for pid, value in zip(param_ids, param_values) if pid["figure"] == spec.id}
@@ -54,7 +66,7 @@ def render_figure(
     if start is not None and end is not None and end <= start:
         return message_figure("The time window ends before it starts")
     try:
-        return spec.render(Selection(store, run_ids, window), values)
+        return spec.render(Selection(store, keys, window), values)
     except Exception as error:  # noqa: BLE001 - show the problem in the page rather than a broken app
         LOG.exception("figure %s failed", spec.id)
         return message_figure(f"{spec.title} failed: {type(error).__name__}: {error}")
@@ -65,16 +77,33 @@ def create_app(runs_dir: Path | str) -> Dash:
     app = Dash(__name__, title="Mantid profiler dashboard", assets_folder=str(ASSETS))
     app.layout = build_layout()
 
-    @app.callback(Output("runs-grid", "rowData"), Output("run-count", "children"), Input("rescan", "n_clicks"))
-    def rescan(_n_clicks):
-        rows = catalog_rows(store)
-        return rows, f"{len(rows)} run(s) in {store.root}"
+    @app.callback(
+        Output("session", "options"),
+        Output("session", "value"),
+        Input("rescan", "n_clicks"),
+        State("session", "value"),
+    )
+    def session_choices(_n_clicks, current):
+        # on page load and on rescan: keep the chosen session if it still exists, else the newest
+        options = session_options(store)
+        values = [o["value"] for o in options]
+        return options, (current if current in values else (values[0] if values else None))
+
+    @app.callback(
+        Output("runs-grid", "rowData"),
+        Output("run-count", "children"),
+        Input("session", "value"),
+        Input("rescan", "n_clicks"),
+    )
+    def show_session(session_id, _n_clicks):
+        rows = catalog_rows(store, session_id)
+        return rows, f"{len(rows)} run(s)" if session_id else f"no sessions in {store.root}"
 
     @app.callback(Output("run-details", "children"), Input("runs-grid", "cellClicked"), Input("runs-grid", "rowData"))
     def show_run_details(clicked, rows):
         # also runs on rescan, so the panel follows a re-imported run or empties if it is gone
-        run_id = (clicked or {}).get("rowId")
-        return run_details(next((row for row in rows or [] if row["run_id"] == run_id), None))
+        key = (clicked or {}).get("rowId")
+        return run_details(next((row for row in rows or [] if row["key"] == key), None))
 
     @app.callback(
         Output("controls", "children"),
@@ -94,7 +123,7 @@ def create_app(runs_dir: Path | str) -> Dash:
     )
     def single_run_choices(selected_rows, current):
         rows = selected_rows or []
-        options = [{"label": row.get("label") or row["run_id"], "value": row["run_id"]} for row in rows]
+        options = [{"label": row.get("label") or row["run_id"], "value": row["key"]} for row in rows]
         values = [o["value"] for o in options]
         return options, (current if current in values else (values[0] if values else None))
 

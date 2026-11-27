@@ -1,4 +1,4 @@
-"""Command line: import runs, list them, rebuild derived data, and serve the dashboard."""
+"""Command line: import runs into sessions, list them, rebuild derived data, and serve the dashboard."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ def _import(args) -> None:
         run_dir = import_run(
             Path(source),
             args.runs_dir,
+            session=args.session,
+            session_label=args.session_label,
             cpu_path=args.cpu,
             disk_path=args.disk,
             label=args.label,
@@ -29,7 +31,9 @@ def _import(args) -> None:
             copy_raw=args.copy_raw,
         )
         meta = read_meta(run_dir)
-        print(f"imported {meta['run_id']}: {meta['n_records']} records, {meta['duration_s']:.1f} s")
+        print(
+            f"imported {run_dir.parent.name}/{meta['run_id']}: {meta['n_records']} records, {meta['duration_s']:.1f} s"
+        )
         for warning in meta.get("warnings", []):
             print(f"  warning: {warning}")
 
@@ -37,12 +41,23 @@ def _import(args) -> None:
 def _list(args) -> None:
     from mantidprofiler_dashboard.store import RunStore
 
-    catalog = RunStore(args.runs_dir).catalog()
+    catalog = RunStore(args.runs_dir).catalog(args.session)
     if catalog.empty:
-        print(f"no runs in {args.runs_dir}")
+        print(f"no runs in {args.runs_dir}" + (f" session {args.session}" if args.session else ""))
         return
-    columns = ["run_id", "label", "duration_s", "nthreads", "n_records", "fill_factor", "tags"]
+    columns = ["session", "run_id", "label", "duration_s", "nthreads", "n_records", "fill_factor", "tags"]
     print(catalog[columns].to_string(index=False, float_format=lambda v: f"{v:.3g}"))
+
+
+def _sessions(args) -> None:
+    from mantidprofiler_dashboard.store import RunStore
+
+    sessions = RunStore(args.runs_dir).sessions()
+    if not sessions:
+        print(f"no sessions in {args.runs_dir}")
+        return
+    for s in sessions:
+        print(f"{s['session_id']}  {s['n_runs']:4d} run(s)  {s.get('created_utc') or '':25s}  {s['label']}")
 
 
 def _reindex(args) -> None:
@@ -61,7 +76,7 @@ def _serve(args) -> None:
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(prog="mantidprofiler-dashboard", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR, help="folder of run bundles")
+    parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR, help="folder of sessions of runs")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("import", help="import raw files of one or more profiled runs")
@@ -70,7 +85,12 @@ def main(argv=None) -> None:
     )
     p.add_argument("--cpu", type=Path, help="CPU log, if not next to the timings file as mantidprofile.txt")
     p.add_argument("--disk", type=Path, help="disk log, if not next to the timings file as mantiddisk.txt")
-    p.add_argument("--label", help="name shown in the dashboard (default: the folder name)")
+    p.add_argument(
+        "--session",
+        help="session to import into (default: the batch folder the run folder is in, e.g. 20261127T124329)",
+    )
+    p.add_argument("--session-label", help="name of the session shown in the dashboard (default: its id)")
+    p.add_argument("--label", help="name of the run shown in the dashboard (default: the folder name)")
     p.add_argument("--script", help="script that was profiled")
     p.add_argument("--host", help="machine the run was recorded on")
     p.add_argument("--tag", action="append", default=[], help="tag for filtering (repeatable)")
@@ -86,7 +106,11 @@ def main(argv=None) -> None:
     p.set_defaults(func=_import)
 
     p = sub.add_parser("list", help="list imported runs")
+    p.add_argument("--session", help="only the runs of this session")
     p.set_defaults(func=_list)
+
+    p = sub.add_parser("sessions", help="list sessions, newest first")
+    p.set_defaults(func=_sessions)
 
     p = sub.add_parser("reindex", help="rebuild derived data (stats) after an analysis change")
     p.add_argument("--force", action="store_true", help="rebuild every run, not only outdated ones")

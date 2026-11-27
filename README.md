@@ -16,16 +16,22 @@ pixi install
 #    (needs performancelog.write = On in ~/.mantid/Mantid.user.properties)
 python reduce.py & mantidprofiler $! --noclean --mintime 0
 
-# 2. import them: a folder with the default file names, or the timings file plus --cpu/--disk
-pixi run mantidprofiler-dashboard import path/to/run_folder --label reduce-v1 --script reduce.py --tag nightly
+# 2. import them into a session: a folder with the default file names, or the timings file plus --cpu/--disk
+pixi run mantidprofiler-dashboard import path/to/run_folder --session reduce-tests --label reduce-v1 --script reduce.py
 
 # 3. browse
 pixi run mantidprofiler-dashboard serve        # http://127.0.0.1:8050
 ```
 
+Every run belongs to a **session**: a set of runs recorded together, such as one
+`scripts/profile_runs.py` batch, or later one benchmark batch on a Mantid image. A run folder
+recorded by `profile_runs.py` goes into a session named after its batch folder (for example
+`20261127T124329`), which also supplies the session's `session.json`. `--session` picks another
+session and `--session-label` names it. The dashboard shows one session at a time.
+
 Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir` before the command:
-`mantidprofiler-dashboard --runs-dir path/to/runs serve`. The other commands are `list`, and
-`reindex`, which rebuilds derived data after an analysis change.
+`mantidprofiler-dashboard --runs-dir path/to/runs serve`. The other commands are `sessions`,
+`list [--session S]`, and `reindex`, which rebuilds derived data after an analysis change.
 
 ### Import options worth knowing
 
@@ -49,18 +55,20 @@ Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir` b
 ```
 src/mantidprofiler_dashboard/
   io/raw.py        parsers for the three raw formats (the contract with Mantid and mantidprofiler)
-  io/bundle.py     run bundles on disk
-  ingest.py        raw files -> bundle; reindex
+  io/bundle.py     sessions and run bundles on disk
+  ingest.py        raw files -> bundle in a session; reindex
   analysis/        pure functions on DataFrames: call tree, self intervals, stats, merge
-  store.py         folder of bundles (RunStore) and the runs a figure works on (Selection)
+  store.py         sessions and runs on disk (RunStore), the runs and time window a figure uses (Selection)
   figures/         figure registry and one module per figure
   app/             Dash app, generated from the registry
-  cli.py           import / list / reindex / serve
+  cli.py           import / sessions / list / reindex / serve
 ```
 
-**Run bundles.** Each run is a folder: `meta.json` and Parquet tables (`algorithms`, `cpu`, `disk`,
-`stats`). All times are seconds from the run start. The catalog only reads `meta.json`. The tables
-are loaded when a figure needs them.
+**Sessions and run bundles.** The runs folder holds one folder per session, `<runs>/<session>/`,
+with a `session.json` (label, creation time, host, and later commit and runner image) and one folder
+per run. Each run is a folder: `meta.json` and Parquet tables (`algorithms`, `cpu`, `disk`,
+`stats`). A run is known by its key, `<session>/<run_id>`. All times are seconds from the run start.
+The catalog only reads `meta.json`. The tables are loaded when a figure needs them.
 
 **Merging.** `stats.parquet` holds one row per algorithm. Every column can be summed (or is a
 min/max): calls, total and self time, CPU core-seconds and capacity, memory and disk integrals over

@@ -1,6 +1,13 @@
-"""Run bundles: one folder per profiled run.
+"""Sessions and run bundles.
 
-    <runs_dir>/<run_id>/
+A session is a set of runs recorded together: one ``profile_runs.py`` batch today, one benchmark
+batch on a Mantid image later. Every run belongs to exactly one session.
+
+    <runs_dir>/<session_id>/
+        session.json        description of the session (see ``ingest.ensure_session`` for the fields)
+        <run_id>/           one run bundle per profiled run
+
+    <runs_dir>/<session_id>/<run_id>/
         meta.json           description of the run (see ``ingest.import_run`` for the fields)
         algorithms.parquet  record_id, thread_id, name, start, end, parent, depth
         cpu.parquet         t, cpu_percent, rss_mb, vms_mb, active_threads, total_threads
@@ -9,7 +16,8 @@
         raw/                original files, if imported with --copy-raw
 
 All times are seconds from the run start (meta.start_epoch). cpu/disk files are absent when the run
-had no such log. Bundles are self-contained: copy, share or delete them as folders.
+had no such log. Bundles are self-contained: copy, share or delete them as folders. A run is known
+by its key, ``<session_id>/<run_id>``, its folder relative to the runs folder.
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ import pandas as pd
 
 BUNDLE_VERSION = 1
 META_FILE = "meta.json"
+SESSION_FILE = "session.json"
 
 
 def write_table(run_dir: Path, name: str, table: pd.DataFrame | None) -> None:
@@ -29,14 +38,26 @@ def write_table(run_dir: Path, name: str, table: pd.DataFrame | None) -> None:
         table.to_parquet(run_dir / f"{name}.parquet", index=False)
 
 
+def write_json(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    tmp.replace(path)  # atomic, so a scan never sees half a file
+
+
 def write_meta(run_dir: Path, meta: dict) -> None:
-    tmp = run_dir / (META_FILE + ".tmp")
-    tmp.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
-    tmp.replace(run_dir / META_FILE)  # atomic, so a scan never sees half a file
+    write_json(run_dir / META_FILE, meta)
 
 
 def read_meta(run_dir: Path) -> dict:
     return json.loads((Path(run_dir) / META_FILE).read_text())
+
+
+def write_session(session_dir: Path, session: dict) -> None:
+    write_json(session_dir / SESSION_FILE, session)
+
+
+def read_session(session_dir: Path) -> dict:
+    return json.loads((Path(session_dir) / SESSION_FILE).read_text())
 
 
 class RunBundle:
@@ -49,6 +70,15 @@ class RunBundle:
     @property
     def run_id(self) -> str:
         return self.meta["run_id"]
+
+    @property
+    def session_id(self) -> str:
+        return self.dir.parent.name
+
+    @property
+    def key(self) -> str:
+        """``<session_id>/<run_id>``: unique in a runs folder, even if a run is imported twice."""
+        return f"{self.session_id}/{self.dir.name}"
 
     @property
     def label(self) -> str:

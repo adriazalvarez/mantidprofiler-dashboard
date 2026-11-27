@@ -89,9 +89,41 @@ def cpu_count_warnings(cpu: pd.DataFrame | None, nthreads: int, header_max_threa
     return []
 
 
+def default_session_id(timings_path: Path) -> str:
+    """The batch folder a run folder sits in (``<batch>/<run>/algotimeregister.out``), as written by
+    profile_runs.py: its timestamp name is unique and sorts by date."""
+    return _slug(timings_path.resolve().parent.parent.name or "default")
+
+
+def ensure_session(runs_dir: Path, session_id: str, label: str | None = None, batch_dir: Path | None = None) -> Path:
+    """Create the session folder and its session.json, or update the label of an existing one.
+
+    session.json fields: session_id, label, created_utc, imported_utc, and whatever the batch's own
+    session.json (written next to the run folders by profile_runs.py, or later by the benchmark
+    service) says: host, targets, mantid_version, and in time commit_sha, runner_image, batch_id ...
+    """
+    session_dir = Path(runs_dir) / session_id
+    session_dir.mkdir(parents=True, exist_ok=True)
+    path = session_dir / bundle.SESSION_FILE
+    if path.exists():
+        session = bundle.read_session(session_dir)
+    else:
+        recorded = batch_dir / bundle.SESSION_FILE if batch_dir is not None else None
+        session = json.loads(recorded.read_text()) if recorded is not None and recorded.exists() else {}
+        session.setdefault("created_utc", datetime.now(tz=timezone.utc).isoformat(timespec="seconds"))
+        session.update(session_id=session_id, imported_utc=datetime.now(tz=timezone.utc).isoformat(timespec="seconds"))
+    if label:
+        session["label"] = label
+    session.setdefault("label", session_id)
+    bundle.write_session(session_dir, session)
+    return session_dir
+
+
 def import_run(
     source: Path,
     runs_dir: Path,
+    session: str | None = None,
+    session_label: str | None = None,
     cpu_path: Path | None = None,
     disk_path: Path | None = None,
     label: str | None = None,
@@ -102,8 +134,11 @@ def import_run(
     nthreads: int | None = None,
     copy_raw: bool = False,
 ) -> Path:
-    """Import one run and return its bundle folder."""
+    """Import one run into a session (default: the batch folder it was recorded in) and return its
+    bundle folder."""
     timings_path, cpu_path, disk_path = resolve_sources(Path(source), cpu_path, disk_path)
+    session_id = _slug(session) if session else default_session_id(timings_path)
+    session_dir = ensure_session(runs_dir, session_id, session_label, timings_path.resolve().parent.parent)
     extra = {}
     run_meta_path = timings_path.parent / RUN_META_FILE
     if run_meta_path.exists():
@@ -155,13 +190,11 @@ def import_run(
     start = datetime.fromtimestamp(t0, tz=timezone.utc)
     label = label or extra.get("label") or timings_path.parent.name or timings_path.stem
     run_id = f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}"
-    runs_dir = Path(runs_dir)
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    run_dir = runs_dir / run_id
+    run_dir = session_dir / run_id
     suffix = 1
     while run_dir.exists():
         suffix += 1
-        run_dir = runs_dir / f"{run_id}-{suffix}"
+        run_dir = session_dir / f"{run_id}-{suffix}"
     run_id = run_dir.name
     run_dir.mkdir()
 
@@ -215,9 +248,9 @@ def import_run(
 
 def reindex(runs_dir: Path, force: bool = False) -> list[str]:
     """Rebuild stats.parquet and the CPU count warnings for runs analysed with an older
-    ANALYSIS_VERSION (every run with ``force``). Returns the run ids."""
+    ANALYSIS_VERSION (every run with ``force``). Returns the run keys (session/run)."""
     rebuilt = []
-    for meta_path in sorted(Path(runs_dir).glob(f"*/{bundle.META_FILE}")):
+    for meta_path in sorted(Path(runs_dir).glob(f"*/*/{bundle.META_FILE}")):
         run = bundle.RunBundle(meta_path.parent)
         if not force and run.meta.get("analysis_version") == ANALYSIS_VERSION:
             continue
@@ -230,5 +263,5 @@ def reindex(runs_dir: Path, force: bool = False) -> list[str]:
         if meta.get("cpu_core_s") is not None:
             meta["capacity_core_s"] = meta["duration_s"] * nthreads
         bundle.write_meta(run.dir, meta)
-        rebuilt.append(run.run_id)
+        rebuilt.append(run.key)
     return rebuilt

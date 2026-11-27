@@ -116,7 +116,7 @@ def runs_panel() -> html.Section:
         className="runs-grid",
         columnDefs=COLUMN_DEFS,
         rowData=[],
-        getRowId="params.data.run_id",
+        getRowId="params.data.key",  # <session>/<run_id>
         defaultColDef={"sortable": True, "resizable": True, "filter": True, "floatingFilter": True},
         dashGridOptions={
             # click selects a row, ctrl-click adds or removes one, shift-click selects a range;
@@ -133,9 +133,15 @@ def runs_panel() -> html.Section:
         },
         style={"height": "100%"},  # the grid fills its panel; the panel's size is set in the stylesheet
     )
+    # one session at a time; the newest is chosen when the page opens (main.py)
+    session = field(
+        "Session",
+        dcc.Dropdown(id="session", clearable=False, searchable=True, className="control-select session-select"),
+    )
     return panel(
         "Runs",
-        grid,
+        html.Div(session, className="session-bar"),
+        html.Div(grid, className="runs-grid-box"),
         actions=[html.Span(id="run-count", className="muted"), html.Button("Rescan folder", id="rescan", n_clicks=0)],
         class_name="runs-panel",
     )
@@ -172,7 +178,7 @@ def run_details(row: dict | None) -> list:
     header = html.Div(
         [
             html.H2(row.get("label") or row["run_id"], className="panel-title"),
-            html.Code(row["run_id"], className="run-id"),
+            html.Code(row["key"], className="run-id"),
             *[html.Span(tag, className="chip") for tag in tags],
         ],
         className="run-details-header",
