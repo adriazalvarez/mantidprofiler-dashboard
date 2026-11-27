@@ -52,6 +52,7 @@ dash-ag-grid = ">=35.3.0,<36"
 # used by scripts/profile_runs.py, not by the package
 mantid = ">=6.10"
 mantidprofiler = ">=1.4"
+matplotlib = "*"  # some system tests (e.g. single crystal) import it; the mantid package does not
 
 [tool.pixi.feature.developer.dependencies]
 pre-commit = "*"
