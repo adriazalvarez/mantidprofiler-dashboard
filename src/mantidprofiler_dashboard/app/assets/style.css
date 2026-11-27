@@ -140,13 +140,38 @@ body {
   padding: var(--gap);
 }
 
-/* The runs table stays in view while the figure scrolls. */
-.runs-panel {
+/* The run details and the runs table stay in view while the figure scrolls; the table takes the
+   height the details leave. */
+.side-column {
   position: sticky;
   top: calc(var(--header-height) + var(--gap));
   display: flex;
   flex-direction: column;
+  gap: var(--gap);
   height: calc(100vh - var(--header-height) - 2 * var(--gap));
+  min-width: 0;
+}
+
+/* compact in the narrow column, so the table below keeps its height: four columns of facts */
+.side-column .run-details {
+  flex: none;
+  padding: 12px var(--gap);
+}
+
+.side-column .run-details-header {
+  margin-bottom: 8px;
+}
+
+.side-column .facts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+.runs-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .runs-panel .panel-body {
@@ -393,8 +418,13 @@ button:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .runs-panel {
+  .side-column {
     position: static;
+    height: auto;
+  }
+
+  .runs-panel {
+    flex: none;
     height: 60vh;
   }
 }

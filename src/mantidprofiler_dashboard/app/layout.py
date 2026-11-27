@@ -185,10 +185,11 @@ def run_details(row: dict | None) -> list:
     )
     body = html.Dl(
         [
-            # the script name is long, so it gets two columns; the tooltip shows it whole if it still does not fit
+            # the script name and start time are long, so they get two columns; the tooltip shows a
+            # value whole if it still does not fit
             html.Div(
                 [html.Dt(name), html.Dd(value, title=value)],
-                className="fact fact--wide" if name == "Script" else "fact",
+                className="fact fact--wide" if name in ("Script", "Start (UTC)") else "fact",
             )
             for name, value in facts
         ],
@@ -269,7 +270,12 @@ def build_layout() -> html.Div:
         [
             html.Header(html.H1("Mantid profiler dashboard", className="app-title"), className="app-header"),
             html.Div(
-                [html.Aside(runs_panel()), html.Main([details_panel(), figure_panel()], className="main-column")],
+                [
+                    # details of the clicked run sit above the table it was clicked in, so the
+                    # figure starts at the top of the page
+                    html.Aside([details_panel(), runs_panel()], className="side-column"),
+                    html.Main(figure_panel(), className="main-column"),
+                ],
                 className="workspace",
             ),
         ],
