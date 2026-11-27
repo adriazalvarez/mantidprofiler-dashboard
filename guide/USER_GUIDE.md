@@ -36,10 +36,14 @@ pixi run python scripts/profile_runs.py --mantid-src ~/mantid reduce.py ISIS_Pow
 | `-o DIR` | Output folder (default `runs_raw`). |
 | `-n N` | Record each target N times. The runs are labelled `name_1`, `name_2`, … |
 | `--interval S` | Sampling interval in seconds (default: as fast as possible). |
+| `--session-label NAME` | Name of this batch's session in the dashboard (default: its timestamp). |
 
 For system tests, only the test's work is run. Its validation step is skipped. Each call writes one
 batch folder, `runs_raw/<timestamp>/`, with one subfolder per run. A run that fails is still kept
 and gets the tag `failed`.
+
+A batch becomes one **session** in the dashboard: a set of runs recorded together, which you browse
+together.
 
 <details>
 <summary>Recording with mantidprofiler directly</summary>
@@ -62,9 +66,15 @@ pixi run mantidprofiler-dashboard import runs_raw/20261119T144026/*
 Each argument is a run folder or an `algotimeregister.out` file. The command prints a summary for
 each run and any warnings (for example, a CPU count that looks wrong).
 
+Every run goes into a session. By default that's the batch it was recorded in, named after the batch
+folder (`20261119T144026` above). Use `--session` to put runs somewhere else, for example to
+collect runs from several batches into one session.
+
 | Option | Meaning |
 |---|---|
-| `--label NAME` | Name shown in the dashboard (default: the folder name). |
+| `--session NAME` | Session to import into (default: the batch folder). It is created if it doesn't exist. |
+| `--session-label NAME` | Name of the session shown in the dashboard. |
+| `--label NAME` | Name of the run shown in the dashboard (default: the folder name). |
 | `--tag TAG` | Tag to filter on. Repeat it to add more than one. |
 | `--script`, `--host` | Record which script was profiled, and on which machine. |
 | `--nthreads N` | CPUs available to the run. Runs recorded with `profile_runs.py` already include it. |
@@ -84,8 +94,9 @@ machines connect. The server keeps running until you press Ctrl+C.
 ### Other commands
 
 ```bash
-pixi run mantidprofiler-dashboard list            # table of imported runs
-pixi run mantidprofiler-dashboard reindex         # update runs imported with an older version
+pixi run mantidprofiler-dashboard sessions                  # sessions, newest first
+pixi run mantidprofiler-dashboard list --session SESSION    # runs of one session (all without --session)
+pixi run mantidprofiler-dashboard reindex                   # update runs imported with an older version
 ```
 
 Runs are read from `./runs` by default. To use another folder, put `--runs-dir` **before** the
@@ -97,16 +108,18 @@ command: `mantidprofiler-dashboard --runs-dir /data/runs serve`.
 
 The page has three areas:
 
-- **Runs** (left): every imported run, one row each.
+- **Runs** (left): the runs of one session, one row each.
 - **Run details** (top right): facts about the run you last clicked.
 - **Figures** (bottom right): plots of the runs selected in the table.
 
 ### Runs table
 
+- The **Session** dropdown above the table picks the session to show. It opens on the newest one,
+  and lists each session with its number of runs and date.
 - Click a column header to sort. Type in the box under a header to filter, for example by tag or
   script.
 - Drag column edges to resize them, or drag headers to reorder them.
-- **Rescan folder** loads newly imported runs without restarting the server.
+- **Rescan folder** loads newly imported runs and sessions without restarting the server.
 
 ### Selecting runs
 
@@ -117,6 +130,21 @@ and any import warnings.
 The figures update as soon as the selection changes. Three of them **merge** the selected runs:
 each algorithm's times are added up over all selected runs. The timeline shows **one** run at a
 time.
+
+### Time window
+
+**Time window (s)**, above each figure's controls, limits the figures to part of each run. *From*
+and *to* are seconds from the run's start; leave a box empty for no limit. It stays set when you
+change tabs.
+
+- Time ranking, Time summary and Bottlenecks only count what happens inside the window. A call that
+  crosses a boundary counts with the part of its time that is inside. The fill factor line in
+  Bottlenecks is also for the window.
+- The timeline opens on the window. Double-click it to see the whole run.
+- The runs table and run details still describe whole runs.
+
+For example, *from* `1.1` leaves out the first second or so of every run, when Python and Mantid
+start up and no algorithm has run yet.
 
 ### Figures
 
@@ -179,13 +207,26 @@ files are mantidprofiler's own output. You can open them all in a text editor.
 | `run_meta.json` | `profile_runs.py` | Run description: label, target, host, Mantid version, CPUs available, exit code, tags. |
 | `child.log` | the target | Everything the script or test printed. Look here when a run fails. |
 
-`import` reads the first four files. `child.log` is never imported.
+`import` reads the first four files. `child.log` is never imported. The batch folder itself also
+holds a `session.json` describing the batch: start time, host, targets, repeats and label. `import`
+copies it into the session.
 
 ### Imported runs (`runs/`)
 
-`import` turns each recorded run into a folder `runs/<run id>/`. The run id is the start time in
-UTC followed by the label, for example `20261119T144026_FocusTest`. If that folder already exists,
-`-2`, `-3`, … is added to the end, so importing the same run twice gives two separate runs.
+`runs/` holds one folder per session, and each session one folder per run:
+
+```
+runs/
+  20261127T124329/                   a session
+    session.json                     label, creation time, host, targets …
+    20261127T124329_CreateCalTest/   a run
+    …
+```
+
+`import` turns each recorded run into a folder `runs/<session>/<run id>/`. The run id is the start
+time in UTC followed by the label, for example `20261119T144026_FocusTest`. If that folder already
+exists, `-2`, `-3`, … is added to the end, so importing the same run twice into a session gives two
+separate runs. The run details panel shows a run as `<session>/<run id>`.
 
 | File | Contains | Used for |
 |---|---|---|
