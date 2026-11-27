@@ -1,8 +1,10 @@
 """Profile Mantid system tests and plain Python scripts, writing raw run folders for the dashboard.
 
 Each target runs in its own child process, which mantidprofiler's monitors follow until it exits.
-For system tests only the work is run (setUp, runTest, tearDown); validation and the skip/required
-file checks are left out, since the point is performance, not correctness.
+For system tests only the work is run (setUp, runTest, tearDown); validation and the required file
+checks are left out, since the point is performance, not correctness. Classes whose skipTests()
+returns True (shared base classes, disabled tests) are not run. Archive search is off, so a missing
+data file fails at once instead of waiting on the ISIS archive.
 
 Targets, given on the command line or one per line in a file passed with ``-f`` (``#`` comments):
 
@@ -39,6 +41,7 @@ DISK_LOG = "mantiddisk.txt"
 RUN_META = "run_meta.json"
 CHILD_LOG = "child.log"
 LIST_MARK = "TESTCLASS:"
+SKIP_MARK = "SKIPPED:"
 
 SYSTEMTESTS = Path("Testing", "SystemTests")
 
@@ -66,8 +69,9 @@ def find_test_module(mantid_src: Path, module: str) -> Path:
     return matches[0]
 
 
-def list_test_classes(mantid_src: Path, module: str) -> list[str]:
-    """Ask a child process for the test classes of a module (importing it needs mantid)."""
+def list_test_classes(mantid_src: Path, module: str) -> tuple[list[str], list[str]]:
+    """Ask a child process for the test classes of a module (importing it needs mantid).
+    Returns the classes to run and the classes whose skipTests() returns True."""
     out = subprocess.run(
         [sys.executable, __file__, "_list", str(mantid_src), module],
         check=True,
@@ -75,12 +79,17 @@ def list_test_classes(mantid_src: Path, module: str) -> list[str]:
         text=True,
     ).stdout
     # mantid logs to stdout too, so only the marked lines are class names
-    return [line.removeprefix(LIST_MARK) for line in out.splitlines() if line.startswith(LIST_MARK)]
+    lines = out.splitlines()
+    run = [line.removeprefix(LIST_MARK) for line in lines if line.startswith(LIST_MARK)]
+    skipped = [line.removeprefix(SKIP_MARK) for line in lines if line.startswith(SKIP_MARK)]
+    return run, skipped
 
 
 def expand(targets: list[str], mantid_src: Path | None) -> list[str]:
-    """Turn ``Module`` into ``Module.Class`` for each of its test classes; check scripts exist."""
+    """Turn ``Module`` into ``Module.Class`` for each of its test classes, leaving out the classes
+    whose skipTests() returns True; check scripts exist."""
     expanded = []
+    listed: dict[str, tuple[list[str], list[str]]] = {}  # module -> (run, skipped), one mantid start each
     for target in targets:
         if is_script(target):
             if not Path(target).is_file():
@@ -89,13 +98,21 @@ def expand(targets: list[str], mantid_src: Path | None) -> list[str]:
             continue
         if mantid_src is None:
             raise SystemExit(f"{target!r} looks like a system test: pass --mantid-src or set MANTID_SRC")
-        if "." in target:
-            expanded.append(target)
-        else:
-            classes = list_test_classes(mantid_src, target)
-            if not classes:
-                print(f"warning: no system test classes found in {target}", file=sys.stderr)
-            expanded += [f"{target}.{c}" for c in classes]
+        module, _, cls = target.partition(".")
+        if module not in listed:
+            listed[module] = list_test_classes(mantid_src, module)
+        run, skipped = listed[module]
+        if cls:
+            if cls in skipped:
+                print(f"skipping {target}: its skipTests() returns True", file=sys.stderr)
+            else:
+                expanded.append(target)
+            continue
+        for name in skipped:
+            print(f"skipping {module}.{name}: its skipTests() returns True", file=sys.stderr)
+        if not run:
+            print(f"warning: no system test classes to run in {module}", file=sys.stderr)
+        expanded += [f"{module}.{c}" for c in run]
     return expanded
 
 
@@ -162,6 +179,8 @@ def configure_mantid(run_dir: Path, mantid_src: Path | None) -> None:
     # skip the startup checks: they only add network calls and noise to the profile
     config["UpdateInstrumentDefinitions.OnStartup"] = "0"
     config["CheckMantidVersion.OnStartup"] = "0"
+    # a missing file would otherwise wait minutes on the ISIS archive, and that wait would be profiled
+    config["datasearch.searcharchive"] = "Off"
     config["performancelog.write"] = "On"
     config["performancelog.filename"] = str(run_dir / TIMINGS)
     config["defaultsave.directory"] = str(run_dir)
@@ -220,13 +239,24 @@ def list_main(mantid_src: Path, module: str) -> None:
     import importlib
     import inspect
 
+    from mantid.kernel import config
+
+    # listing only: no startup checks, and no timings file left in the current folder
+    config["UpdateInstrumentDefinitions.OnStartup"] = "0"
+    config["CheckMantidVersion.OnStartup"] = "0"
+    config["performancelog.write"] = "Off"
+
     add_systemtest_paths(mantid_src, module)
     import systemtesting
 
     mod = importlib.import_module(module)
     for name, obj in inspect.getmembers(mod, inspect.isclass):
         if obj.__module__ == module and systemtesting.isValidTestClass(obj):
-            print(LIST_MARK + name)
+            try:
+                skip = bool(obj().skipTests())
+            except Exception:  # noqa: BLE001 - if the check itself fails, run the test and let that show the problem
+                skip = False
+            print((SKIP_MARK if skip else LIST_MARK) + name)
 
 
 # ---------------------------------------------------------------- command line
