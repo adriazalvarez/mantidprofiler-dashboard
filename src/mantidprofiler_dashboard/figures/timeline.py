@@ -131,6 +131,10 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
     fig.update_yaxes(title_text="Disk (GB/s)", row=2, col=1)
     fig.update_yaxes(title_text="Thread · depth", row=3, col=1)
     fig.update_xaxes(title_text="Time (s)", row=3, col=1)
+    start, end = selection.window
+    if start is not None or end is not None:
+        # open on the window; the whole run is still there, so double-click shows all of it again
+        fig.update_xaxes(range=[start or 0.0, end if end is not None else run.meta["duration_s"]])
     fig.update_layout(
         template=TEMPLATE,
         height=900,

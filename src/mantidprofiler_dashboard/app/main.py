@@ -14,7 +14,7 @@ from dash import ALL, Dash, Input, Output, State, no_update
 from mantidprofiler_dashboard.app.layout import build_layout, controls_for, run_details
 from mantidprofiler_dashboard.figures import REGISTRY
 from mantidprofiler_dashboard.figures.registry import message_figure
-from mantidprofiler_dashboard.store import RunStore, Selection
+from mantidprofiler_dashboard.store import NO_WINDOW, RunStore, Selection, Window
 
 LOG = logging.getLogger(__name__)
 ASSETS = Path(__file__).with_name("assets")
@@ -25,6 +25,11 @@ def catalog_rows(store: RunStore) -> list[dict]:
     return catalog.astype(object).where(catalog.notna(), None).to_dict("records")
 
 
+def _seconds(value) -> float | None:
+    """A window bound from its input box: a number, or None when the box is empty."""
+    return None if value is None or value == "" else float(value)
+
+
 def render_figure(
     store: RunStore,
     figure_id: str,
@@ -32,8 +37,9 @@ def render_figure(
     single_run: str | None,
     param_values: list[Any],
     param_ids: list[dict],
+    window: Window = NO_WINDOW,
 ):
-    """Build the figure for the current tab, selection and controls."""
+    """Build the figure for the current tab, selection, time window and controls."""
     spec = REGISTRY.get(figure_id)
     if spec is None:
         return message_figure(f"Unknown figure {figure_id!r}")
@@ -44,8 +50,11 @@ def render_figure(
         return message_figure("Select one or more runs in the table")
     # controls of a previous tab can still be on the page while the new tab's controls load
     values = {pid["name"]: value for pid, value in zip(param_ids, param_values) if pid["figure"] == spec.id}
+    start, end = window
+    if start is not None and end is not None and end <= start:
+        return message_figure("The time window ends before it starts")
     try:
-        return spec.render(Selection(store, run_ids), values)
+        return spec.render(Selection(store, run_ids, window), values)
     except Exception as error:  # noqa: BLE001 - show the problem in the page rather than a broken app
         LOG.exception("figure %s failed", spec.id)
         return message_figure(f"{spec.title} failed: {type(error).__name__}: {error}")
@@ -95,11 +104,14 @@ def create_app(runs_dir: Path | str) -> Dash:
         Input("runs-grid", "selectedRows"),
         Input("single-run", "value"),
         Input({"type": "param", "figure": ALL, "name": ALL}, "value"),
+        Input("window-start", "value"),
+        Input("window-end", "value"),
         State({"type": "param", "figure": ALL, "name": ALL}, "id"),
     )
-    def update_figure(figure_id, selected_rows, single_run, param_values, param_ids):
+    def update_figure(figure_id, selected_rows, single_run, param_values, window_start, window_end, param_ids):
         if figure_id is None:
             return no_update
-        return render_figure(store, figure_id, selected_rows, single_run, param_values, param_ids)
+        window = (_seconds(window_start), _seconds(window_end))
+        return render_figure(store, figure_id, selected_rows, single_run, param_values, param_ids, window)
 
     return app

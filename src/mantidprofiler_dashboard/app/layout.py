@@ -212,13 +212,42 @@ def figure_panel() -> html.Section:
     single_run = field(
         "Run", dcc.Dropdown(id="single-run", clearable=False, className="control-select control-select--wide")
     )
+    # shared by every tab, so it stays set when the tab changes; empty = no limit
+    window = field(
+        "Time window (s)",
+        html.Div(
+            [
+                dcc.Input(
+                    id="window-start",
+                    type="number",
+                    min=0,
+                    step="any",
+                    debounce=True,
+                    placeholder="from",
+                    className="control-number",
+                ),
+                html.Span("–", className="muted"),
+                dcc.Input(
+                    id="window-end",
+                    type="number",
+                    min=0,
+                    step="any",
+                    debounce=True,
+                    placeholder="to",
+                    className="control-number",
+                ),
+            ],
+            className="window-inputs",
+        ),
+        title="Only what happens between these times, in seconds from each run's start, counts in the figures. "
+        "Calls crossing a boundary are cut to the window.",
+    )
     return html.Section(
         [
             tabs,
             html.P(id="figure-description", className="figure-description"),
-            toolbar(
-                html.Div(single_run, id="single-run-box", hidden=True), html.Div(id="controls", className="toolbar")
-            ),
+            toolbar(window, html.Div(single_run, id="single-run-box", hidden=True)),
+            html.Div(id="controls", className="toolbar"),
             dcc.Loading(
                 dcc.Graph(id="figure", className="figure", config={"scrollZoom": True, "displaylogo": False}),
                 type="dot",

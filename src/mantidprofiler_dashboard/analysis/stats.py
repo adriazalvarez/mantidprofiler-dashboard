@@ -142,6 +142,35 @@ def compute_stats(
     return stats[STAT_COLUMNS].reset_index()
 
 
+def crop(algorithms: pd.DataFrame, start: float | None, end: float | None) -> pd.DataFrame:
+    """The records that overlap [start, end], clipped to it (None = no limit).
+
+    A child always lies inside its parent, so a kept child keeps its parent and the call tree stays
+    whole. Stats of the result count only what happened inside the window: a call that straddles a
+    boundary counts as one call, with the part of its time inside.
+    """
+    lo = -np.inf if start is None else start
+    hi = np.inf if end is None else end
+    kept = algorithms[(algorithms["end"] > lo) & (algorithms["start"] < hi)]
+    return kept.assign(start=kept["start"].clip(lower=lo), end=kept["end"].clip(upper=hi))
+
+
+def cpu_in_window(
+    cpu: pd.DataFrame | None, nthreads: int, start: float | None, end: float | None
+) -> tuple[float, float] | None:
+    """(core-seconds used, core-seconds available) over [start, end] of a run's CPU log, the same
+    totals a run's meta.json holds for the whole run. None without a usable CPU log."""
+    if cpu is None or len(cpu) < 2:
+        return None
+    t = cpu["t"].to_numpy()
+    a = np.array([t[0] if start is None else max(start, t[0])])
+    b = np.array([t[-1] if end is None else min(end, t[-1])])
+    if b[0] <= a[0]:
+        return None
+    used = _integrate(t, _cumulative_rate(t, cpu["cpu_percent"].to_numpy() / 100.0), a, b)[0]
+    return float(used), float((b - a)[0] * nthreads)
+
+
 def merge_stats(stats: pd.DataFrame) -> pd.DataFrame:
     """Merge per-run stats (one row per run and algorithm, with a run_id column) into one row per
     algorithm. Adds n_runs, the number of runs the algorithm appears in."""
