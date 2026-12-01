@@ -82,8 +82,8 @@ children's intervals, so it is never negative. CPU and disk samples are averages
 since the previous sample, so they are integrated as steps.
 
 **Call tree.** A record is nested under the innermost record on the same thread that contains it in
-time. Children that Mantid runs on worker threads therefore show up as roots of their own thread.
-Exact nesting would need Mantid to record each algorithm's parent.
+time. Children that Mantid runs on worker threads get the parent whose parallel loop they ran in, worked
+out from the timings. Exact nesting would need Mantid to record each algorithm's parent.
 
 ### Adding a figure
 

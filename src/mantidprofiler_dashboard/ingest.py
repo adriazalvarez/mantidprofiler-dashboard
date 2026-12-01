@@ -247,7 +247,7 @@ def import_run(
 
 
 def reindex(runs_dir: Path, force: bool = False) -> list[str]:
-    """Rebuild stats.parquet and the CPU count warnings for runs analysed with an older
+    """Rebuild the call tree, stats.parquet and the CPU count warnings for runs analysed with an older
     ANALYSIS_VERSION (every run with ``force``). Returns the run keys (session/run)."""
     rebuilt = []
     for meta_path in sorted(Path(runs_dir).glob(f"*/*/{bundle.META_FILE}")):
@@ -255,7 +255,9 @@ def reindex(runs_dir: Path, force: bool = False) -> list[str]:
         if not force and run.meta.get("analysis_version") == ANALYSIS_VERSION:
             continue
         nthreads = int(run.meta["nthreads"])  # may have been corrected by hand in meta.json
-        stats = compute_stats(run.algorithms, run.cpu, run.disk, nthreads)
+        algorithms = nest(run.algorithms.drop(columns=["record_id", "parent", "depth"]))
+        stats = compute_stats(algorithms, run.cpu, run.disk, nthreads)
+        bundle.write_table(run.dir, "algorithms", algorithms)
         bundle.write_table(run.dir, "stats", stats)
         meta = dict(run.meta, analysis_version=ANALYSIS_VERSION)
         # the CPU count check is the only warning so far; redo it, as nthreads may have changed

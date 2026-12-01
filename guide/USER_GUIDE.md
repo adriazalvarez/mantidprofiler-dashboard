@@ -188,8 +188,9 @@ the runs currently selected.
   same way. RAM is on the right axis. The grey band shows the CPUs available to the run.
 - **Middle:** disk read and write rates.
 - **Bottom:** every algorithm call as a bar. Rows are `T<thread> · <depth>`: depth 0 is a top-level
-  call, and depth 1 is a child algorithm running inside it. Hover a bar for its duration, self time
-  and parent.
+  call, and depth 1 is a child algorithm running inside it. A child that runs on another thread is
+  drawn on that thread, at the depth below its parent. Hover a bar for its duration, self time and
+  parent.
 
 
 ## 3. Files
@@ -239,7 +240,7 @@ separate runs. The run details panel shows a run as `<session>/<run id>`.
 
 Times are in seconds from the start of the run. `cpu.parquet` and `disk.parquet` are missing if
 the run had no CPU or disk log. `stats.parquet` is computed from the other three tables at import
-time, and `reindex` rebuilds it.
+time, and `reindex` rebuilds it, along with the parents and depths in `algorithms.parquet`.
 
 
 
