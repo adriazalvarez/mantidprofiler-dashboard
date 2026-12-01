@@ -25,7 +25,8 @@ pio.templates["dashboard"] = go.layout.Template(
         "xaxis": {"gridcolor": GRID, "zerolinecolor": GRID, "linecolor": GRID, "title": {"font": {"color": MUTED}}},
         "yaxis": {"gridcolor": GRID, "zerolinecolor": GRID, "linecolor": GRID, "title": {"font": {"color": MUTED}}},
         "legend": {"font": {"color": MUTED}},
-        "hoverlabel": {"font": {"family": FONT, "size": 12}, "bordercolor": GRID},
+        # set both colours: by default the box takes the colour of the data and the text that of the border
+        "hoverlabel": {"font": {"family": FONT, "size": 12, "color": TEXT}, "bgcolor": SURFACE, "bordercolor": MUTED},
         # click and drag pans; the mouse wheel zooms (scrollZoom in app/layout.py); box zoom is
         # still in the toolbar, and a double-click resets the view
         "dragmode": "pan",
