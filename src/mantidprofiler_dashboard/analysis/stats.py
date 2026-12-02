@@ -6,7 +6,7 @@ only computed afterwards, from the merged sums, by ``derive``. This keeps merges
 of averages), cheap (one row per algorithm and run), and correct across machines with different
 thread counts.
 
-Units: seconds, cores (1 = one core busy), MB for memory, GB for disk volume.
+Units: seconds, cores (1 = one core busy), MiB for memory, GB for disk volume.
 """
 
 from __future__ import annotations
@@ -52,24 +52,21 @@ def self_intervals(algorithms: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np
     for child, par in zip(np.flatnonzero(has_parent), position.loc[parent[has_parent]].to_numpy()):
         children.setdefault(int(par), []).append(int(child))
 
-    owners, starts, ends = [], [], []
     leaves = np.setdiff1d(np.arange(len(algorithms)), np.fromiter(children, dtype=np.int64, count=len(children)))
-    owners.append(leaves)
-    starts.append(start[leaves])
-    ends.append(end[leaves])
+    gaps: list[tuple[int, float, float]] = []  # (row, start, end) of each parent's self intervals
     for row, kids in children.items():
         cursor, row_end = start[row], end[row]
         for k_start, k_end in sorted((max(start[k], cursor), min(end[k], row_end)) for k in kids):
             if k_start > cursor:
-                owners.append(np.array([row]))
-                starts.append(np.array([cursor]))
-                ends.append(np.array([k_start]))
+                gaps.append((row, cursor, k_start))
             cursor = max(cursor, k_end)
         if row_end > cursor:
-            owners.append(np.array([row]))
-            starts.append(np.array([cursor]))
-            ends.append(np.array([row_end]))
-    return np.concatenate(owners), np.concatenate(starts), np.concatenate(ends)
+            gaps.append((row, cursor, row_end))
+    return (
+        np.concatenate([leaves, np.array([g[0] for g in gaps], dtype=np.int64)]),
+        np.concatenate([start[leaves], [g[1] for g in gaps]]),
+        np.concatenate([end[leaves], [g[2] for g in gaps]]),
+    )
 
 
 def _cumulative_rate(t: np.ndarray, rate: np.ndarray) -> np.ndarray:
@@ -134,11 +131,8 @@ def compute_stats(
         }
     )
     for column in STAT_COLUMNS:
-        if column in per_record and column not in stats:
-            stats[column] = grouped[column].sum()
-    for column in STAT_COLUMNS:
-        if column not in stats:
-            stats[column] = np.nan
+        if column not in stats:  # summed from the intervals, or NaN when the run has no such log
+            stats[column] = grouped[column].sum() if column in per_record else np.nan
     return stats[STAT_COLUMNS].reset_index()
 
 
