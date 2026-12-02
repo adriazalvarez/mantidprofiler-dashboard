@@ -31,7 +31,7 @@ session and `--session-label` names it. The dashboard shows one session at a tim
 
 Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir` before the command:
 `mantidprofiler-dashboard --runs-dir path/to/runs serve`. The other commands are `sessions`,
-`list [--session S]`, and `reindex`, which rebuilds derived data after an analysis change.
+`list [--session S]`, and `reindex`, which rebuilds derived data (call tree, stats) after an analysis change.
 
 ### Import options worth knowing
 
@@ -40,8 +40,8 @@ Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir` b
   Mantid used. `scripts/profile_runs.py` records it in `run_meta.json` (the CPUs the process may run
   on), which the importer uses. Failing that, it comes from `MAX_THREAD` in the timings header, which
   Mantid takes from the thread that logged the first algorithm. That can be a startup thread with a
-  lower limit, so the header is often wrong. The importer warns when the peak CPU is clearly more than
-  the count allows: by over 5% for a count from the header, over 25% for one that was given, since
+  lower limit, so the header is often wrong. The importer warns when the peak CPU, averaged over 0.1 s, is clearly more
+  than the count allows: by over 5% for a count from the header, over 25% for one that was given, since
   the CPU monitor can overshoot a little. You can also fix the count later: edit `nthreads` in
   `meta.json`, then run `reindex --force`, which also redoes the warning.
 - `--disk-unit GBps`: use this if the run was recorded with `mantidprofiler --bytes`. The disk log

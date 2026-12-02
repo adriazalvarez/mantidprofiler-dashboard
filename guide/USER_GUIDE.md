@@ -190,14 +190,15 @@ the runs currently selected.
 - **Bottom:** every algorithm call as a bar. Rows are `T<thread> · <depth>`: depth 0 is a top-level
   call, and depth 1 is a child algorithm running inside it. A child that runs on another thread is
   drawn on that thread, at the depth below its parent. Hover a bar for its duration, self time and
-  parent.
+  parent. Calls of the same algorithm are numbered in the order they started.
 
 
 ## 3. Files
 
 ### Recorded runs (`runs_raw/`)
 
-`profile_runs.py` writes one folder per run, `runs_raw/<batch timestamp>/<label>/`. The first three
+`profile_runs.py` writes one folder per run, `runs_raw/<batch timestamp>/<label>/`. The label is the
+script or test class name, or `Module.Class` when two test classes share a name. The first three
 files are mantidprofiler's own output. You can open them all in a text editor.
 
 | File | Written by | Contains |
@@ -241,6 +242,3 @@ separate runs. The run details panel shows a run as `<session>/<run id>`.
 Times are in seconds from the start of the run. `cpu.parquet` and `disk.parquet` are missing if
 the run had no CPU or disk log. `stats.parquet` is computed from the other three tables at import
 time, and `reindex` rebuilds it, along with the parents and depths in `algorithms.parquet`.
-
-
-

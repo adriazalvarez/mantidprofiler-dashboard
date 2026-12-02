@@ -112,7 +112,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("sessions", help="list sessions, newest first")
     p.set_defaults(func=_sessions)
 
-    p = sub.add_parser("reindex", help="rebuild derived data (stats) after an analysis change")
+    p = sub.add_parser("reindex", help="rebuild derived data (call tree, stats) after an analysis change")
     p.add_argument("--force", action="store_true", help="rebuild every run, not only outdated ones")
     p.set_defaults(func=_reindex)
 
