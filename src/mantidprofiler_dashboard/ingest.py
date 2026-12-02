@@ -58,11 +58,23 @@ def resolve_sources(
     return timings, cpu, disk
 
 
-# Peak CPU can be a little above what the CPUs can deliver without anything being wrong: the CPU
-# monitor adds up the usage of the process and its children, which it samples at slightly different
-# moments. So only an excess beyond these margins is reported.
+# Peak CPU is averaged over this long: single samples can be far above the real use, because the
+# system counts CPU time in steps of 10 ms and samples can be much closer together than that.
+PEAK_WINDOW_S = 0.1
+# Only an excess over these margins is reported, as the averaged peak can still overshoot a little.
 GUESSED_CPU_MARGIN = 1.05  # CPU count taken from the MAX_THREAD header, which is often wrong
 GIVEN_CPU_MARGIN = 1.25  # CPU count given with --nthreads, in run_meta.json, or fixed by hand in meta.json
+
+
+def peak_cpu_percent(cpu: pd.DataFrame) -> float:
+    """Highest CPU use averaged over PEAK_WINDOW_S, in % (100 = one core)."""
+    t = cpu["t"].to_numpy()
+    if len(t) < 2 or t[-1] - t[0] < PEAK_WINDOW_S:
+        return float(cpu["cpu_percent"].max())
+    used = np.concatenate([[0.0], np.cumsum(cpu["cpu_percent"].to_numpy()[1:] * np.diff(t))])  # %·s
+    grid = np.arange(t[0], t[-1], PEAK_WINDOW_S / 4)
+    later = np.interp(grid + PEAK_WINDOW_S, t, used)
+    return float(np.max(later - np.interp(grid, t, used)) / PEAK_WINDOW_S)
 
 
 def cpu_count_warnings(cpu: pd.DataFrame | None, nthreads: int, header_max_threads: int) -> list[str]:
@@ -74,7 +86,7 @@ def cpu_count_warnings(cpu: pd.DataFrame | None, nthreads: int, header_max_threa
     """
     if cpu is None or cpu.empty:
         return []
-    peak = float(cpu["cpu_percent"].max())
+    peak = peak_cpu_percent(cpu)
     if nthreads == (header_max_threads or 1):
         if peak > nthreads * 100.0 * GUESSED_CPU_MARGIN:
             return [
