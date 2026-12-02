@@ -64,7 +64,9 @@ pixi run mantidprofiler-dashboard import runs_raw/20261119T144026/*
 ```
 
 Each argument is a run folder or an `algotimeregister.out` file. The command prints a summary for
-each run and any warnings (for example, a CPU count that looks wrong).
+each run and any warnings (for example, a CPU count that looks wrong). A run that can't be imported,
+such as a failed run with no `algotimeregister.out`, is skipped with the reason, and the others are
+still imported.
 
 Every run goes into a session. By default that's the batch it was recorded in, named after the batch
 folder (`20261119T144026` above). Use `--session` to put runs somewhere else, for example to
@@ -99,8 +101,8 @@ pixi run mantidprofiler-dashboard list --session SESSION    # runs of one sessio
 pixi run mantidprofiler-dashboard reindex                   # update runs imported with an older version
 ```
 
-Runs are read from `./runs` by default. To use another folder, put `--runs-dir` **before** the
-command: `mantidprofiler-dashboard --runs-dir /data/runs serve`.
+Runs are read from `./runs` by default. To use another folder, add `--runs-dir`, before or after the
+command: `mantidprofiler-dashboard serve --runs-dir /data/runs`.
 
 ## 2. The dashboard
 

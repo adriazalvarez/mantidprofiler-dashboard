@@ -10,32 +10,39 @@ from mantidprofiler_dashboard import __version__
 DEFAULT_RUNS_DIR = Path("runs")
 
 
-def _import(args) -> None:
+def _import(args) -> int:
     from mantidprofiler_dashboard.ingest import import_run
     from mantidprofiler_dashboard.io.bundle import read_meta
 
+    failed = 0
     for source in args.sources:
-        run_dir = import_run(
-            Path(source),
-            args.runs_dir,
-            session=args.session,
-            session_label=args.session_label,
-            cpu_path=args.cpu,
-            disk_path=args.disk,
-            label=args.label,
-            script=args.script,
-            host=args.host,
-            tags=args.tag,
-            disk_unit=args.disk_unit,
-            nthreads=args.nthreads,
-            copy_raw=args.copy_raw,
-        )
+        try:
+            run_dir = import_run(
+                Path(source),
+                args.runs_dir,
+                session=args.session,
+                session_label=args.session_label,
+                cpu_path=args.cpu,
+                disk_path=args.disk,
+                label=args.label,
+                script=args.script,
+                host=args.host,
+                tags=args.tag,
+                disk_unit=args.disk_unit,
+                nthreads=args.nthreads,
+                copy_raw=args.copy_raw,
+            )
+        except Exception as error:  # noqa: BLE001 - one bad run must not stop the others
+            print(f"skipped {source}: {type(error).__name__}: {error}")
+            failed += 1
+            continue
         meta = read_meta(run_dir)
         print(
             f"imported {run_dir.parent.name}/{meta['run_id']}: {meta['n_records']} records, {meta['duration_s']:.1f} s"
         )
         for warning in meta.get("warnings", []):
             print(f"  warning: {warning}")
+    return 1 if failed else 0
 
 
 def _list(args) -> None:
@@ -73,13 +80,16 @@ def _serve(args) -> None:
     create_app(args.runs_dir).run(host=args.host, port=args.port, debug=args.debug)
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="mantidprofiler-dashboard", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR, help="folder of sessions of runs")
+    # --runs-dir is also accepted after the subcommand; SUPPRESS keeps the value given before it otherwise
+    after = argparse.ArgumentParser(add_help=False)
+    after.add_argument("--runs-dir", type=Path, default=argparse.SUPPRESS, help="folder of sessions of runs")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("import", help="import raw files of one or more profiled runs")
+    p = sub.add_parser("import", parents=[after], help="import raw files of one or more profiled runs")
     p.add_argument(
         "sources", nargs="+", help="timings file (algotimeregister.out) or a folder with the default file names"
     )
@@ -105,26 +115,28 @@ def main(argv=None) -> None:
     p.add_argument("--copy-raw", action="store_true", help="keep a copy of the raw files in the bundle")
     p.set_defaults(func=_import)
 
-    p = sub.add_parser("list", help="list imported runs")
+    p = sub.add_parser("list", parents=[after], help="list imported runs")
     p.add_argument("--session", help="only the runs of this session")
     p.set_defaults(func=_list)
 
-    p = sub.add_parser("sessions", help="list sessions, newest first")
+    p = sub.add_parser("sessions", parents=[after], help="list sessions, newest first")
     p.set_defaults(func=_sessions)
 
-    p = sub.add_parser("reindex", help="rebuild derived data (call tree, stats) after an analysis change")
+    p = sub.add_parser(
+        "reindex", parents=[after], help="rebuild derived data (call tree, stats) after an analysis change"
+    )
     p.add_argument("--force", action="store_true", help="rebuild every run, not only outdated ones")
     p.set_defaults(func=_reindex)
 
-    p = sub.add_parser("serve", help="start the dashboard")
-    p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8050)
-    p.add_argument("--debug", action="store_true")
+    p = sub.add_parser("serve", parents=[after], help="start the dashboard")
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0: every network)")
+    p.add_argument("--port", type=int, default=8050, help="port to listen on")
+    p.add_argument("--debug", action="store_true", help="Dash debug mode: reloads on code changes, shows errors")
     p.set_defaults(func=_serve)
 
     args = parser.parse_args(argv)
-    args.func(args)
+    return args.func(args) or 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -29,8 +29,8 @@ recorded by `profile_runs.py` goes into a session named after its batch folder (
 `20261127T124329`), which also supplies the session's `session.json`. `--session` picks another
 session and `--session-label` names it. The dashboard shows one session at a time.
 
-Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir` before the command:
-`mantidprofiler-dashboard --runs-dir path/to/runs serve`. The other commands are `sessions`,
+Runs are kept in `./runs` by default. To use another folder, pass `--runs-dir`:
+`mantidprofiler-dashboard serve --runs-dir path/to/runs`. The other commands are `sessions`,
 `list [--session S]`, and `reindex`, which rebuilds derived data (call tree, stats) after an analysis change.
 
 ### Import options worth knowing
