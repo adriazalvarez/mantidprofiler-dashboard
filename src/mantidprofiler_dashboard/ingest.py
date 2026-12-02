@@ -19,6 +19,8 @@ from mantidprofiler_dashboard.io.raw import (
     DEFAULT_CPU,
     DEFAULT_DISK,
     DEFAULT_TIMINGS,
+    SampledLog,
+    Timings,
     parse_cpu_log,
     parse_disk_log,
     parse_timings,
@@ -131,6 +133,50 @@ def ensure_session(runs_dir: Path, session_id: str, label: str | None = None, ba
     return session_dir
 
 
+def _tables(
+    timings: Timings, cpu_log: SampledLog | None, disk_log: SampledLog | None, disk_unit: str
+) -> tuple[float, pd.DataFrame, pd.DataFrame | None, pd.DataFrame | None]:
+    """The run's start (epoch s) and its algorithms, CPU and disk tables, in seconds from that start.
+
+    The start is the CPU monitor's, as in mantidprofiler, or Mantid's when there is no CPU log.
+    """
+    t0_ns = timings.start_point_ns
+    if cpu_log is not None and cpu_log.start_epoch is not None:
+        t0_ns = int(round(cpu_log.start_epoch * 1e9))
+    offset_ns = timings.start_point_ns - t0_ns  # integers, so no precision is lost on epoch ns
+    records = timings.records
+    algorithms = nest(
+        pd.DataFrame(
+            {
+                "thread_id": records["thread_id"],
+                "name": records["name"],
+                "start": (records["start_ns"].to_numpy() + offset_ns) / 1e9,
+                "end": (records["end_ns"].to_numpy() + offset_ns) / 1e9,
+            }
+        )
+    )
+    t0 = t0_ns / 1e9
+    cpu = None
+    if cpu_log is not None and not cpu_log.samples.empty:
+        cpu = cpu_log.samples.assign(t=cpu_log.samples["t"] - t0)
+    disk = None
+    if disk_log is not None and not disk_log.samples.empty:
+        disk = pd.DataFrame({"t": disk_log.samples["t"] - t0})
+        for raw_name, name in _DISK_COLUMNS.items():
+            disk[name] = disk_log.samples[raw_name] * DISK_UNITS[disk_unit]
+    return t0, algorithms, cpu, disk
+
+
+def _new_run_dir(session_dir: Path, run_id: str) -> Path:
+    """Create the run's folder, adding -2, -3, ... to its name if it is taken."""
+    run_dir, suffix = session_dir / run_id, 1
+    while run_dir.exists():
+        suffix += 1
+        run_dir = session_dir / f"{run_id}-{suffix}"
+    run_dir.mkdir()
+    return run_dir
+
+
 def import_run(
     source: Path,
     runs_dir: Path,
@@ -159,33 +205,7 @@ def import_run(
     timings = parse_timings(timings_path)
     cpu_log = parse_cpu_log(cpu_path) if cpu_path else None
     disk_log = parse_disk_log(disk_path) if disk_path else None
-
-    # Common time base: the CPU monitor start if there is one (as mantidprofiler does), else Mantid's.
-    t0_ns = timings.start_point_ns
-    if cpu_log is not None and cpu_log.start_epoch is not None:
-        t0_ns = int(round(cpu_log.start_epoch * 1e9))
-    offset_ns = timings.start_point_ns - t0_ns  # integers, so no precision is lost on epoch ns
-    records = timings.records
-    algorithms = pd.DataFrame(
-        {
-            "thread_id": records["thread_id"],
-            "name": records["name"],
-            "start": (records["start_ns"].to_numpy() + offset_ns) / 1e9,
-            "end": (records["end_ns"].to_numpy() + offset_ns) / 1e9,
-        }
-    )
-    algorithms = nest(algorithms)
-
-    t0 = t0_ns / 1e9
-    cpu = None
-    if cpu_log is not None and not cpu_log.samples.empty:
-        cpu = cpu_log.samples.assign(t=cpu_log.samples["t"] - t0)
-    disk = None
-    if disk_log is not None and not disk_log.samples.empty:
-        factor = DISK_UNITS[disk_unit]
-        disk = pd.DataFrame({"t": disk_log.samples["t"] - t0})
-        for raw_name, name in _DISK_COLUMNS.items():
-            disk[name] = disk_log.samples[raw_name] * factor
+    t0, algorithms, cpu, disk = _tables(timings, cpu_log, disk_log, disk_unit)
 
     nthreads = int(nthreads or extra.get("nthreads") or timings.max_threads or 1)
     warnings = cpu_count_warnings(cpu, nthreads, timings.max_threads)
@@ -201,17 +221,10 @@ def import_run(
 
     start = datetime.fromtimestamp(t0, tz=timezone.utc)
     label = label or extra.get("label") or timings_path.parent.name or timings_path.stem
-    run_id = f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}"
-    run_dir = session_dir / run_id
-    suffix = 1
-    while run_dir.exists():
-        suffix += 1
-        run_dir = session_dir / f"{run_id}-{suffix}"
-    run_id = run_dir.name
-    run_dir.mkdir()
+    run_dir = _new_run_dir(session_dir, f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}")
 
     meta = {
-        "run_id": run_id,
+        "run_id": run_dir.name,
         "label": label,
         "script": script or extra.get("script"),
         "host": host or extra.get("host"),
