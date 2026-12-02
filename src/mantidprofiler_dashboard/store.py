@@ -46,7 +46,7 @@ class RunStore:
     def __init__(self, root: Path | str):
         self.root = Path(root)
         self._runs: dict[str, tuple[float, RunBundle]] = {}
-        self._window_stats: dict[tuple, pd.DataFrame] = {}
+        self._window_stats: dict[tuple, tuple[RunBundle, pd.DataFrame]] = {}
 
     def sessions(self) -> list[dict]:
         """Every session, newest first: its session.json plus session_id and n_runs."""
@@ -76,13 +76,14 @@ class RunStore:
         else computed from the run's tables and kept for the next figure."""
         if window == NO_WINDOW:
             return run.stats
-        key = (run.key, id(run), window)  # id(run) changes when the bundle is reloaded
-        if key not in self._window_stats:
+        cached = self._window_stats.get((run.key, window))
+        if cached is None or cached[0] is not run:  # not computed yet, or the run was reloaded since
             if len(self._window_stats) >= self.WINDOW_CACHE_SIZE:
                 self._window_stats.clear()
             algorithms = crop(run.algorithms, *window) if not run.algorithms.empty else run.algorithms
-            self._window_stats[key] = compute_stats(algorithms, run.cpu, run.disk, int(run.meta["nthreads"]))
-        return self._window_stats[key]
+            cached = (run, compute_stats(algorithms, run.cpu, run.disk, int(run.meta["nthreads"])))
+            self._window_stats[(run.key, window)] = cached
+        return cached[1]
 
     def catalog(self, session_id: str | None = None) -> pd.DataFrame:
         """One row per run of a session (every session if None), from meta.json files only (no
