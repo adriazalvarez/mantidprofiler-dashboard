@@ -102,6 +102,16 @@ def cpu_count_warnings(cpu: pd.DataFrame | None, nthreads: int, header_max_threa
     return []
 
 
+def skipped_line_warnings(sources: dict) -> list[str]:
+    """One warning per raw file with lines that could not be read (counts from meta.json "sources")."""
+    counts = {"timings": "skipped_timing_lines", "CPU": "skipped_cpu_lines", "disk": "skipped_disk_lines"}
+    return [
+        f"{sources[key]} line(s) of the {name} log could not be read and were left out"
+        for name, key in counts.items()
+        if sources.get(key)
+    ]
+
+
 def default_session_id(timings_path: Path) -> str:
     """The batch folder a run folder sits in (``<batch>/<run>/algotimeregister.out``), as written by
     profile_runs.py: its timestamp name is unique and sorts by date."""
@@ -209,7 +219,15 @@ def import_run(
     session_dir = ensure_session(runs_dir, session_id, session_label, None if session else batch_dir)
 
     nthreads = int(nthreads or extra.get("nthreads") or timings.max_threads or 1)
-    warnings = cpu_count_warnings(cpu, nthreads, timings.max_threads)
+    sources = {
+        "timings": str(timings_path.resolve()),
+        "cpu": str(cpu_path.resolve()) if cpu_path else None,
+        "disk": str(disk_path.resolve()) if disk_path else None,
+        "skipped_timing_lines": timings.skipped_lines,
+        "skipped_cpu_lines": cpu_log.skipped_lines if cpu_log else 0,
+        "skipped_disk_lines": disk_log.skipped_lines if disk_log else 0,
+    }
+    warnings = cpu_count_warnings(cpu, nthreads, timings.max_threads) + skipped_line_warnings(sources)
     stats = compute_stats(algorithms, cpu, disk, nthreads)
 
     ends = [algorithms["end"].max() if len(algorithms) else 0.0]
@@ -245,12 +263,7 @@ def import_run(
         # whole-run CPU totals, additive across runs (fill factor = cpu_core_s / capacity_core_s)
         "cpu_core_s": run_cpu_core_s,
         "capacity_core_s": duration * nthreads if run_cpu_core_s is not None else None,
-        "sources": {
-            "timings": str(timings_path.resolve()),
-            "cpu": str(cpu_path.resolve()) if cpu_path else None,
-            "disk": str(disk_path.resolve()) if disk_path else None,
-            "skipped_timing_lines": timings.skipped_lines,
-        },
+        "sources": sources,
         "imported_utc": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
         "bundle_version": bundle.BUNDLE_VERSION,
         "analysis_version": ANALYSIS_VERSION,
@@ -285,8 +298,11 @@ def reindex(runs_dir: Path, force: bool = False) -> list[str]:
         bundle.write_table(run.dir, "algorithms", algorithms)
         bundle.write_table(run.dir, "stats", stats)
         meta = dict(run.meta, analysis_version=ANALYSIS_VERSION)
-        # the CPU count check is the only warning so far; redo it, as nthreads may have changed
-        meta["warnings"] = cpu_count_warnings(run.cpu, nthreads, int(meta.get("header_max_threads") or 0))
+        # redo the warnings, as nthreads may have changed
+        header_max_threads = int(meta.get("header_max_threads") or 0)
+        meta["warnings"] = cpu_count_warnings(run.cpu, nthreads, header_max_threads) + skipped_line_warnings(
+            meta.get("sources", {})
+        )
         if meta.get("cpu_core_s") is not None:
             meta["capacity_core_s"] = meta["duration_s"] * nthreads
         bundle.write_meta(run.dir, meta)

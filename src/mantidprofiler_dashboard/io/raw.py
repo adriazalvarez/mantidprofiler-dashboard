@@ -10,7 +10,7 @@ and its producers, so any change on their side needs a matching change here:
             Start/end times are nanoseconds relative to START_POINT.
 - cpu:      mantidprofiler's psrecord monitor (default mantidprofile.txt).
                 START_TIME: <epoch s>
-                <epoch s> <cpu %> <rss MB> <vms MB> [pthread(id=.., user_time=.., system_time=..), ...]
+                <epoch s> <cpu %> <rss MiB> <vms MiB> [pthread(id=.., user_time=.., system_time=..), ...]
             cpu % is psutil's cpu_percent: the average since the previous sample, 100 = one core.
 - disk:     mantidprofiler's disk monitor (default mantiddisk.txt).
                 START_TIME: <epoch s>
@@ -49,9 +49,11 @@ class Timings:
 class SampledLog:
     start_epoch: float | None  # START_TIME line, if present
     samples: pd.DataFrame  # column "t" is epoch seconds
+    skipped_lines: int = 0  # lines that could not be read, e.g. one cut off when the monitor stopped
 
 
 def parse_timings(path: Path | str) -> Timings:
+    """Mantid's performance log: the header and one row per algorithm record."""
     start_point = None
     max_threads = 0
     threads: list[str] = []
@@ -97,6 +99,7 @@ def parse_cpu_log(path: Path | str) -> SampledLog:
     the previous sample) and the total number of threads, as mantidprofiler does."""
     start_epoch = None
     rows = []
+    skipped = 0
     previous: dict[int, tuple[float, float]] = {}
     with open(path) as handle:
         for line in handle:
@@ -107,7 +110,11 @@ def parse_cpu_log(path: Path | str) -> SampledLog:
                 start_epoch = float(line.split()[-1])
                 continue
             fields = line.split(None, 4)
-            t, cpu, rss, vms = (float(value) for value in fields[:4])
+            try:
+                t, cpu, rss, vms = (float(value) for value in fields[:4])
+            except ValueError:
+                skipped += 1
+                continue
             threads = {
                 int(tid): (float(user), float(system))
                 for tid, user, system in _THREAD_RE.findall(fields[4] if len(fields) > 4 else "")
@@ -116,12 +123,14 @@ def parse_cpu_log(path: Path | str) -> SampledLog:
             rows.append((t, cpu, rss, vms, active, len(threads)))
             previous = threads
     columns = ["t", "cpu_percent", "rss_mb", "vms_mb", "active_threads", "total_threads"]
-    return SampledLog(start_epoch=start_epoch, samples=pd.DataFrame(rows, columns=columns))
+    return SampledLog(start_epoch, pd.DataFrame(rows, columns=columns), skipped)
 
 
 def parse_disk_log(path: Path | str) -> SampledLog:
+    """Disk log: the four rates of each sample, in the unit mantidprofiler wrote them."""
     start_epoch = None
     rows = []
+    skipped = 0
     with open(path) as handle:
         for line in handle:
             line = line.strip()
@@ -130,6 +139,13 @@ def parse_disk_log(path: Path | str) -> SampledLog:
             if line.startswith("START_TIME:"):
                 start_epoch = float(line.split()[-1])
                 continue
-            rows.append([float(value) for value in line.split()[:5]])
+            try:
+                row = [float(value) for value in line.split()[:5]]
+            except ValueError:
+                row = []
+            if len(row) < 5:
+                skipped += 1
+                continue
+            rows.append(row)
     columns = ["t", "read_chars", "write_chars", "read_bytes", "write_bytes"]
-    return SampledLog(start_epoch=start_epoch, samples=pd.DataFrame(rows, columns=columns))
+    return SampledLog(start_epoch, pd.DataFrame(rows, columns=columns), skipped)
