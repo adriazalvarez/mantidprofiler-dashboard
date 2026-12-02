@@ -77,6 +77,7 @@ def compute(seconds):
 
 # Dummy algorithms
 
+
 class DummyGrandchild(PythonAlgorithm):
     """Computes."""
 
@@ -150,7 +151,7 @@ class DummyParallel(PythonAlgorithm):
             threads = []
             for n in range(max(2, min(4, len(os.sched_getaffinity(0))))):
                 workers = []
-                for seconds in (0.4 + 0.06 * n, 0.43 + 0.06 * n): 
+                for seconds in (0.4 + 0.06 * n, 0.43 + 0.06 * n):
                     worker = self.createChildAlgorithm("DummyWorker")
                     worker.setProperty("Seconds", seconds)
                     workers.append(worker)
