@@ -117,9 +117,19 @@ def expand(targets: list[str], mantid_src: Path | None) -> list[str]:
     return expanded
 
 
-def run_label(target: str, repeat: int, n_repeats: int) -> str:
-    label = Path(target).stem if is_script(target) else target.split(".", 1)[1]
-    return f"{label}_{repeat + 1}" if n_repeats > 1 else label
+def run_labels(targets: list[str]) -> dict[str, str]:
+    """Each target's run folder name: its script or test class name, made unique within the batch."""
+    names = {target: Path(target).stem if is_script(target) else target.split(".", 1)[1] for target in targets}
+    shared = {name for name in names.values() if list(names.values()).count(name) > 1}
+    labels: dict[str, str] = {}
+    for target, name in names.items():
+        label = target if name in shared and not is_script(target) else name  # Module.Class
+        number = 1
+        while label in labels.values():  # two scripts with the same name
+            number += 1
+            label = f"{name}-{number}"
+        labels[target] = label
+    return labels
 
 
 # ---------------------------------------------------------------- parent: profiling one run
@@ -193,9 +203,8 @@ def configure_mantid(run_dir: Path, mantid_src: Path | None) -> None:
 def write_child_meta(run_dir: Path) -> None:
     import mantid
 
-    # The CPUs this process may run on. Neither MultiThreaded.MaxCores nor the MAX_THREAD header
-    # reliably caps real usage (MaxCores=2 still peaked at ~1400% here), and the dashboard needs
-    # the true capacity for the CPU fill factor.
+    # The CPUs this process may run on: MultiThreaded.MaxCores and the MAX_THREAD header don't cap real
+    # use. A container's CPU quota does not show here; give --nthreads to the importer then.
     meta = {"mantid_version": mantid.__version__, "nthreads": len(os.sched_getaffinity(0))}
     (run_dir / RUN_META).write_text(json.dumps(meta, indent=2) + "\n")
 
@@ -284,7 +293,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-f", "--file", type=Path, action="append", default=[], help="file listing targets")
     parser.add_argument("-o", "--out", type=Path, default=Path("runs_raw"), help="folder for the run folders")
     parser.add_argument("-n", "--repeat", type=int, default=1, help="separate runs per target")
-    parser.add_argument("--interval", type=float, help="sampling interval in seconds (default: as fast as possible)")
+    parser.add_argument(
+        "--interval", type=float, help="sampling interval in seconds (default: CPU as fast as possible, disk 0.05)"
+    )
     parser.add_argument(
         "--mantid-src",
         type=Path,
@@ -303,9 +314,11 @@ def main(argv: list[str] | None = None) -> int:
     batch_dir = args.out / started.strftime("%Y%m%dT%H%M%S")
     write_session_meta(batch_dir, started, args, targets)
     failed = []
+    labels = run_labels(targets)
     for target in targets:
         for repeat in range(args.repeat):
-            run_dir = (batch_dir / run_label(target, repeat, args.repeat)).resolve()
+            label = f"{labels[target]}_{repeat + 1}" if args.repeat > 1 else labels[target]
+            run_dir = (batch_dir / label).resolve()
             print(f"running {target} -> {run_dir}", flush=True)
             if profile_one(target, run_dir, mantid_src, args.interval) != 0:
                 failed.append(run_dir.name)
