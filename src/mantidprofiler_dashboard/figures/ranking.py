@@ -24,7 +24,6 @@ METRICS = {"self_s": "Self time", "total_s": "Total time (children included)"}
         Param("top_n", "Top algorithms", "int", 25, minimum=1, maximum=500, step=1),
         Param("split_by_run", "Split bars by run", "bool", True),
     ),
-    needs=("stats",),
 )
 def ranking(selection: Selection, metric: str, top_n: int, split_by_run: bool) -> go.Figure:
     merged = selection.merged

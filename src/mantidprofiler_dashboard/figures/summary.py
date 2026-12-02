@@ -18,7 +18,6 @@ from mantidprofiler_dashboard.store import Selection
     description="One bubble per algorithm over the selected runs: number of calls against mean time per call; "
     "bubble area is self time.",
     params=(Param("log_x", "Log scale for calls", "bool", False),),
-    needs=("stats",),
 )
 def bubbles(selection: Selection, log_x: bool, max_bubble_px: int = 60) -> go.Figure:
     m = selection.merged
@@ -65,7 +64,6 @@ def bubbles(selection: Selection, log_x: bool, max_bubble_px: int = 60) -> go.Fi
         Param("min_self_s", "Hide algorithms with self time below (s)", "float", 0.0, minimum=0.0, step=0.01),
         Param("disk_decades", "Disk colour range (decades below max)", "int", 4, minimum=1, maximum=10, step=1),
     ),
-    needs=("stats", "cpu", "disk"),
 )
 def bottlenecks(selection: Selection, min_self_s: float, disk_decades: int, max_marker_px: int = 40) -> go.Figure:
     m = selection.merged

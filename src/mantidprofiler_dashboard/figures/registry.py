@@ -1,9 +1,8 @@
 """Figure registry.
 
 A figure is a function ``build(selection, **params) -> go.Figure`` registered with ``@register``.
-The spec says what the figure needs and which controls it has; the dashboard builds its tabs and
-controls from the registry, so adding a figure means adding one module and importing it in
-``figures/__init__.py``. Nothing in the app changes.
+The dashboard builds its tabs and controls from the registry, so adding a figure means adding one
+module and importing it in ``figures/__init__.py``. Nothing in the app changes.
 """
 
 from __future__ import annotations
@@ -51,7 +50,6 @@ class FigureSpec:
     build: Callable[..., go.Figure]
     description: str = ""
     params: tuple[Param, ...] = field(default_factory=tuple)
-    needs: frozenset[str] = frozenset()  # tables used: "stats", "algorithms", "cpu", "disk"
 
     def render(self, selection: Selection, values: dict[str, Any] | None = None) -> go.Figure:
         values = values or {}
@@ -68,12 +66,13 @@ def register(
     scope: Scope,
     description: str = "",
     params: tuple[Param, ...] = (),
-    needs: tuple[str, ...] = (),
 ):
+    """Register the decorated function as a figure."""
+
     def decorator(func: Callable[..., go.Figure]) -> Callable[..., go.Figure]:
         if id in REGISTRY:
             raise ValueError(f"figure id {id!r} registered twice")
-        REGISTRY[id] = FigureSpec(id, title, scope, func, description, tuple(params), frozenset(needs))
+        REGISTRY[id] = FigureSpec(id, title, scope, func, description, tuple(params))
         return func
 
     return decorator
