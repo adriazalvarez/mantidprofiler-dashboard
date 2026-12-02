@@ -28,6 +28,49 @@ def _lanes(algorithms: pd.DataFrame) -> tuple[pd.Series, list[str]]:
     return lane, order
 
 
+def _algorithm_bars(algorithms: pd.DataFrame, min_duration_s: float, show_labels: bool) -> go.Bar:
+    """One horizontal bar per call, in its (thread, depth) lane, coloured by algorithm."""
+    durations = algorithms["end"] - algorithms["start"]
+    owners, a, b = self_intervals(algorithms)
+    self_time = pd.Series(b - a).groupby(owners).sum().reindex(range(len(algorithms)), fill_value=0.0)
+    parent_names = algorithms["parent"].map(algorithms.set_index("record_id")["name"]).fillna("-")
+    call_number = (algorithms.sort_values("start").groupby("name").cumcount() + 1).reindex(algorithms.index)
+    lane, _ = _lanes(algorithms)
+
+    keep = (durations >= min_duration_s).to_numpy()
+    shown = algorithms[keep]
+    rgb = [algorithm_rgb(name) for name in shown["name"]]
+    hover = (
+        "<b>"
+        + shown["name"]
+        + " #"
+        + call_number[keep].astype(str)
+        + "</b><br>Duration: "
+        + durations[keep].map("{:.3g} s".format)
+        + "<br>Self: "
+        + self_time[keep].map("{:.3g} s".format)
+        + "<br>Parent: "
+        + parent_names[keep]
+        + "<br>"
+        + lane[keep]
+    )
+    return go.Bar(
+        y=lane[keep],
+        x=durations[keep],
+        base=shown["start"],
+        orientation="h",
+        marker={"color": ["rgb(%i,%i,%i)" % c for c in rgb], "line": {"color": "#000000", "width": 0.5}},
+        text=shown["name"] if show_labels else None,
+        textposition="inside",
+        insidetextanchor="middle",
+        textfont={"color": [text_color_for(c) for c in rgb]},
+        hovertext=hover,
+        hoverinfo="text",
+        showlegend=False,
+        width=0.9,
+    )
+
+
 @register(
     "timeline",
     "Timeline",
@@ -38,7 +81,6 @@ def _lanes(algorithms: pd.DataFrame) -> tuple[pd.Series, list[str]]:
         Param("min_duration_s", "Hide algorithms shorter than (s)", "float", 0.0, minimum=0.0, step=0.01),
         Param("show_labels", "Show algorithm names", "bool", True),
     ),
-    needs=("algorithms", "cpu", "disk"),
 )
 def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> go.Figure:
     if len(selection) != 1:
@@ -46,6 +88,8 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
     run = selection.runs[0]
     algorithms = run.algorithms
     cpu, disk = run.cpu, run.disk
+    if cpu is None and disk is None and algorithms.empty:
+        return message_figure("This run has no data")
 
     fig = make_subplots(
         rows=3,
@@ -57,8 +101,6 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
     )
 
     if cpu is not None:
-        nthreads = int(run.meta["nthreads"])
-        fig.add_hrect(y0=0, y1=nthreads * 100, fillcolor="#E0E0E0", line_width=0, layer="below", row=1, col=1)
         fig.add_trace(go.Scattergl(x=cpu["t"], y=cpu["cpu_percent"], name="CPU", mode="lines"), row=1, col=1)
         fig.add_trace(
             go.Scattergl(x=cpu["t"], y=cpu["active_threads"] * 100.0, name="Active threads", mode="lines"),
@@ -76,55 +118,12 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
         for column, name in (("read_gbps", "Read"), ("write_gbps", "Write")):
             fig.add_trace(go.Scattergl(x=disk["t"], y=disk[column], name=name, line_shape="vh"), row=2, col=1)
 
+    if cpu is not None:  # after the CPU traces: plotly leaves shapes out of subplots without traces
+        fill = int(run.meta["nthreads"]) * 100
+        fig.add_hrect(y0=0, y1=fill, fillcolor="#E0E0E0", line_width=0, layer="below", row=1, col=1)
     if not algorithms.empty:
-        durations = algorithms["end"] - algorithms["start"]
-        owners, a, b = self_intervals(algorithms)
-        self_time = pd.Series(b - a).groupby(owners).sum().reindex(range(len(algorithms)), fill_value=0.0)
-        names_by_id = algorithms.set_index("record_id")["name"]
-        parent_names = algorithms["parent"].map(names_by_id).fillna("-")
-        call_number = algorithms.groupby("name").cumcount() + 1
-        lane, lane_order = _lanes(algorithms)
-
-        keep = (durations >= min_duration_s).to_numpy()
-        shown = algorithms[keep]
-        rgb = [algorithm_rgb(name) for name in shown["name"]]
-        hover = (
-            "<b>"
-            + shown["name"]
-            + " #"
-            + call_number[keep].astype(str)
-            + "</b><br>Duration: "
-            + durations[keep].map("{:.3g} s".format)
-            + "<br>Self: "
-            + self_time[keep].map("{:.3g} s".format)
-            + "<br>Parent: "
-            + parent_names[keep]
-            + "<br>"
-            + lane[keep]
-        )
-        fig.add_trace(
-            go.Bar(
-                y=lane[keep],
-                x=durations[keep],
-                base=shown["start"],
-                orientation="h",
-                marker={"color": ["rgb(%i,%i,%i)" % c for c in rgb], "line": {"color": "#000000", "width": 0.5}},
-                text=shown["name"] if show_labels else None,
-                textposition="inside",
-                insidetextanchor="middle",
-                textfont={"color": [text_color_for(c) for c in rgb]},
-                hovertext=hover,
-                hoverinfo="text",
-                showlegend=False,
-                width=0.9,
-            ),
-            row=3,
-            col=1,
-        )
-        fig.update_yaxes(categoryorder="array", categoryarray=lane_order[::-1], row=3, col=1)
-
-    if cpu is None and disk is None and algorithms.empty:
-        return message_figure("This run has no data")
+        fig.add_trace(_algorithm_bars(algorithms, min_duration_s, show_labels), row=3, col=1)
+        fig.update_yaxes(categoryorder="array", categoryarray=_lanes(algorithms)[1][::-1], row=3, col=1)
 
     fig.update_yaxes(title_text="CPU (%)", row=1, col=1, secondary_y=False)
     fig.update_yaxes(title_text="RAM (GB)", row=1, col=1, secondary_y=True, showgrid=False)
