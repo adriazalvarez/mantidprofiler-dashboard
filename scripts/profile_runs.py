@@ -14,7 +14,7 @@ Targets, given on the command line or one per line in a file passed with ``-f`` 
 
 Output, one folder per target and repeat, ready for ``mantidprofiler-dashboard import``:
 
-    <out>/<label>/algotimeregister.out  mantidprofile.txt  mantiddisk.txt  run_meta.json  child.log
+    <out>/<batch timestamp>/<label>/algotimeregister.out  mantidprofile.txt  mantiddisk.txt  run_meta.json  child.log
 
 Needs mantid and mantidprofiler, which this repo's pixi environment provides:
 
@@ -114,7 +114,7 @@ def expand(targets: list[str], mantid_src: Path | None) -> list[str]:
         if not run:
             print(f"warning: no system test classes to run in {module}", file=sys.stderr)
         expanded += [f"{module}.{c}" for c in run]
-    return expanded
+    return list(dict.fromkeys(expanded))  # a target given twice, e.g. as Module and Module.Class, runs once
 
 
 def run_labels(targets: list[str]) -> dict[str, str]:
@@ -136,6 +136,8 @@ def run_labels(targets: list[str]) -> dict[str, str]:
 
 
 def profile_one(target: str, run_dir: Path, mantid_src: Path | None, interval: float | None) -> int:
+    """Run one target in a child process under mantidprofiler's monitors, then complete run_meta.json.
+    Returns the child's exit code."""
     from mantidprofiler.diskrecord import monitor as disk_monitor
     from mantidprofiler.psrecord import monitor as cpu_monitor
 
