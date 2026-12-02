@@ -187,11 +187,9 @@ def add_systemtest_paths(mantid_src: Path, module: str) -> None:
 def configure_mantid(run_dir: Path, mantid_src: Path | None) -> None:
     from mantid.kernel import config  # does not start the framework; simpleapi does
 
-    # skip the startup checks: they only add network calls and noise to the profile
     config["UpdateInstrumentDefinitions.OnStartup"] = "0"
     config["CheckMantidVersion.OnStartup"] = "0"
-    # a missing file would otherwise wait minutes on the ISIS archive, and that wait would be profiled
-    config["datasearch.searcharchive"] = "Off"
+    config["datasearch.searcharchive"] = "Off"  # relies on not looking on the archive
     config["performancelog.write"] = "On"
     config["performancelog.filename"] = str(run_dir / TIMINGS)
     config["defaultsave.directory"] = str(run_dir)
@@ -330,11 +328,10 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if failed else 0
 
 
-# This file runs in three roles, each its own process. Started by you, it is the parent (main). The
-# parent starts copies of this file with "_child", the process mantidprofiler watches (profile_one), so
-# that only the work is measured and each run gets a fresh Mantid; and with "_list" to import a test
-# module and print its classes (list_test_classes), which keeps Mantid out of the parent.
 if __name__ == "__main__":
+    # main() is the entry point. It starts this same file again as subprocesses:
+    # "_child" runs one target, a script or a system test, under mantidprofiler (profiled_main);
+    # "_list" lists the test classes of a system test module (list_classes_main).
     if len(sys.argv) > 1 and sys.argv[1] == "_child":
         profiled_main(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]) if sys.argv[4] else None)
     elif len(sys.argv) > 1 and sys.argv[1] == "_list":
