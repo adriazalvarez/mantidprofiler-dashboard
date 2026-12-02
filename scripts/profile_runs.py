@@ -138,10 +138,8 @@ def profile_one(target: str, run_dir: Path, mantid_src: Path | None, interval: f
             target=disk_monitor, args=(child.pid,), kwargs={"logfile": run_dir / DISK_LOG, "interval": interval}
         )
         disk.start()
-        # NOTE: mantidprofiler's psrecord.monitor sums CPU % and threads over the child's own child
-        # processes, but *overwrites* memory with the last child's (`current_mem = get_memory(child)`
-        # in its children loop). Memory (rss/vms) is therefore wrong for targets that start
-        # subprocesses (e.g. multiprocessing); CPU and threads are fine. To fix in mantidprofiler.
+        # mantidprofiler's CPU monitor also adds up the CPU, memory and threads of the child's own
+        # child processes (e.g. multiprocessing)
         cpu_monitor(child.pid, logfile=run_dir / CPU_LOG, interval=interval)  # returns when the child exits
         disk.join()
         exit_code = child.wait()

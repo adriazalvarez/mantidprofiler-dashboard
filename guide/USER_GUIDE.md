@@ -35,7 +35,7 @@ pixi run python scripts/profile_runs.py --mantid-src ~/mantid reduce.py ISIS_Pow
 | `-f FILE` | Read targets from a file, one per line (`#` starts a comment). |
 | `-o DIR` | Output folder (default `runs_raw`). |
 | `-n N` | Record each target N times. The runs are labelled `name_1`, `name_2`, … |
-| `--interval S` | Sampling interval in seconds (default: as fast as possible). |
+| `--interval S` | Sampling interval in seconds. By default CPU and memory are sampled as fast as possible, and disk every 0.05 s, which is also the shortest disk interval. |
 | `--session-label NAME` | Name of this batch's session in the dashboard (default: its timestamp). |
 
 For system tests, only the test's work is run. Its validation step is skipped. Each call writes one
