@@ -234,7 +234,7 @@ def run_script(path: str) -> None:
     runpy.run_path(path, run_name="__main__")
 
 
-def child_main(target: str, run_dir: Path, mantid_src: Path | None) -> None:
+def profiled_main(target: str, run_dir: Path, mantid_src: Path | None) -> None:
     configure_mantid(run_dir, mantid_src)
     write_child_meta(run_dir)
     if is_script(target):
@@ -245,7 +245,7 @@ def child_main(target: str, run_dir: Path, mantid_src: Path | None) -> None:
         run_systemtest(mantid_src, target)
 
 
-def list_main(mantid_src: Path, module: str) -> None:
+def list_classes_main(mantid_src: Path, module: str) -> None:
     import importlib
     import inspect
 
@@ -330,10 +330,14 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if failed else 0
 
 
+# This file runs in three roles, each its own process. Started by you, it is the parent (main). The
+# parent starts copies of this file with "_child", the process mantidprofiler watches (profile_one), so
+# that only the work is measured and each run gets a fresh Mantid; and with "_list" to import a test
+# module and print its classes (list_test_classes), which keeps Mantid out of the parent.
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "_child":
-        child_main(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]) if sys.argv[4] else None)
+        profiled_main(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]) if sys.argv[4] else None)
     elif len(sys.argv) > 1 and sys.argv[1] == "_list":
-        list_main(Path(sys.argv[2]), sys.argv[3])
+        list_classes_main(Path(sys.argv[2]), sys.argv[3])
     else:
         sys.exit(main())
