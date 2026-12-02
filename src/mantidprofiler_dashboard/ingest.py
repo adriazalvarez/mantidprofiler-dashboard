@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from mantidprofiler_dashboard import __version__
-from mantidprofiler_dashboard.analysis.stats import ANALYSIS_VERSION, compute_stats
+from mantidprofiler_dashboard.analysis.stats import ANALYSIS_VERSION, compute_stats, cpu_in_window
 from mantidprofiler_dashboard.analysis.tree import nest
 from mantidprofiler_dashboard.io import bundle
 from mantidprofiler_dashboard.io.raw import (
@@ -39,6 +39,13 @@ _DISK_COLUMNS = {
 }
 DISK_UNITS = {"Gbps": 1.0 / 8.0, "GBps": 1.0}  # factor to GB/s
 
+# Peak CPU is averaged over this long: single samples can be far above the real use, because the
+# system counts CPU time in steps of 10 ms and samples can be much closer together than that.
+PEAK_WINDOW_S = 0.1
+# Only an excess over these margins is reported, as the averaged peak can still overshoot a little.
+GUESSED_CPU_MARGIN = 1.05  # CPU count taken from the MAX_THREAD header, which is often wrong
+GIVEN_CPU_MARGIN = 1.25  # CPU count given with --nthreads, in run_meta.json, or fixed by hand in meta.json
+
 
 def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "run"
@@ -58,14 +65,6 @@ def resolve_sources(
     if not timings.exists():
         raise FileNotFoundError(f"timings file not found: {timings}")
     return timings, cpu, disk
-
-
-# Peak CPU is averaged over this long: single samples can be far above the real use, because the
-# system counts CPU time in steps of 10 ms and samples can be much closer together than that.
-PEAK_WINDOW_S = 0.1
-# Only an excess over these margins is reported, as the averaged peak can still overshoot a little.
-GUESSED_CPU_MARGIN = 1.05  # CPU count taken from the MAX_THREAD header, which is often wrong
-GIVEN_CPU_MARGIN = 1.25  # CPU count given with --nthreads, in run_meta.json, or fixed by hand in meta.json
 
 
 def peak_cpu_percent(cpu: pd.DataFrame) -> float:
@@ -195,8 +194,6 @@ def import_run(
     """Import one run into a session (default: the batch folder it was recorded in) and return its
     bundle folder."""
     timings_path, cpu_path, disk_path = resolve_sources(Path(source), cpu_path, disk_path)
-    session_id = _slug(session) if session else default_session_id(timings_path)
-    session_dir = ensure_session(runs_dir, session_id, session_label, timings_path.resolve().parent.parent)
     extra = {}
     run_meta_path = timings_path.parent / RUN_META_FILE
     if run_meta_path.exists():
@@ -206,6 +203,10 @@ def import_run(
     cpu_log = parse_cpu_log(cpu_path) if cpu_path else None
     disk_log = parse_disk_log(disk_path) if disk_path else None
     t0, algorithms, cpu, disk = _tables(timings, cpu_log, disk_log, disk_unit)
+    # only now that the files have been read, so that a failed import leaves no empty session
+    batch_dir = timings_path.resolve().parent.parent
+    session_id = _slug(session) if session else default_session_id(timings_path)
+    session_dir = ensure_session(runs_dir, session_id, session_label, None if session else batch_dir)
 
     nthreads = int(nthreads or extra.get("nthreads") or timings.max_threads or 1)
     warnings = cpu_count_warnings(cpu, nthreads, timings.max_threads)
@@ -215,9 +216,8 @@ def import_run(
     if cpu is not None:
         ends.append(cpu["t"].iloc[-1])
     duration = float(max(ends))
-    run_cpu_core_s = None
-    if cpu is not None and len(cpu) > 1:
-        run_cpu_core_s = float(np.sum(cpu["cpu_percent"].to_numpy()[1:] / 100.0 * np.diff(cpu["t"].to_numpy())))
+    whole_run = cpu_in_window(cpu, nthreads, None, None)
+    run_cpu_core_s = whole_run[0] if whole_run else None
 
     start = datetime.fromtimestamp(t0, tz=timezone.utc)
     label = label or extra.get("label") or timings_path.parent.name or timings_path.stem
