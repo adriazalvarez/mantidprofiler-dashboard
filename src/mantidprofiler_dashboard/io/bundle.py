@@ -35,7 +35,9 @@ SESSION_FILE = "session.json"
 
 def write_table(run_dir: Path, name: str, table: pd.DataFrame | None) -> None:
     if table is not None:
-        table.to_parquet(run_dir / f"{name}.parquet", index=False)
+        tmp = run_dir / f"{name}.parquet.tmp"
+        table.to_parquet(tmp, index=False)
+        tmp.replace(run_dir / f"{name}.parquet")  # atomic, so the dashboard never reads half a file
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -87,6 +89,9 @@ class RunBundle:
     def _table(self, name: str) -> pd.DataFrame | None:
         path = self.dir / f"{name}.parquet"
         return pd.read_parquet(path) if path.exists() else None
+
+    # Every run has algorithms and stats, so a missing table is empty. cpu and disk are None when the
+    # run had no such log, which the figures check for.
 
     @cached_property
     def algorithms(self) -> pd.DataFrame:
