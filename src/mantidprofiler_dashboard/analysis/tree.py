@@ -1,12 +1,9 @@
 """Call tree of algorithm records.
 
 The timing file has no parent information, so the tree is inferred: a record is the child of the
-innermost record on the *same thread* whose time interval contains it. Nesting by thread fixes the
-main problem of nesting by time only, where algorithms running concurrently on other threads (for
-example CheckMantidVersion at startup) were attached to whatever happened to be running.
-
-Children that Mantid runs on worker threads (a parallel loop) have no such record. They get their
-parent from another thread when the timings show a loop: see ``_attach_worker_roots``.
+innermost record on the *same thread* whose time interval contains it, so that algorithms running
+at the same time on other threads (e.g. CheckMantidVersion at startup) are not attached to it.
+Children run in another thread's parallel loop are then attached by ``_attach_worker_roots``.
 """
 
 from __future__ import annotations
