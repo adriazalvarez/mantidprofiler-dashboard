@@ -40,6 +40,7 @@ def _attach_worker_roots(
             found = found[(threads[found] != thread) & ~spanned(start[found]) & ~spanned(end[found])]
             for root in mine[names[mine] == name]:
                 inside = found[(start[found] <= start[root]) & (end[found] >= end[root])]
+                inside = inside[end[inside] - start[inside] > end[root] - start[root]]  # so it sorts before the root
                 if len(inside):
                     parent[root] = inside[np.argmin(end[inside] - start[inside])]
 
