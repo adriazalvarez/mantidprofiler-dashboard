@@ -21,6 +21,7 @@ ASSETS = Path(__file__).with_name("assets")
 
 
 def catalog_rows(store: RunStore, session_id: str | None) -> list[dict]:
+    """The runs table's rows for a session, with missing values as None so they can be sent to the page."""
     if session_id is None:
         return []
     catalog = store.catalog(session_id)
@@ -73,6 +74,7 @@ def render_figure(
 
 
 def create_app(runs_dir: Path | str) -> Dash:
+    """The dashboard over a runs folder: the page from layout.py and the callbacks that drive it."""
     store = RunStore(runs_dir)
     app = Dash(__name__, title="Mantid profiler dashboard", assets_folder=str(ASSETS))
     app.layout = build_layout()
@@ -96,6 +98,7 @@ def create_app(runs_dir: Path | str) -> Dash:
         Input("rescan", "n_clicks"),
     )
     def show_session(session_id, _n_clicks):
+        # also on rescan: the session may be unchanged, which alone would not run this again
         rows = catalog_rows(store, session_id)
         return rows, f"{len(rows)} run(s)" if session_id else f"no sessions in {store.root}"
 
