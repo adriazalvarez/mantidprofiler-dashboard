@@ -34,7 +34,8 @@ def _algorithm_bars(algorithms: pd.DataFrame, min_duration_s: float, show_labels
     owners, a, b = self_intervals(algorithms)
     self_time = pd.Series(b - a).groupby(owners).sum().reindex(range(len(algorithms)), fill_value=0.0)
     parent_names = algorithms["parent"].map(algorithms.set_index("record_id")["name"]).fillna("-")
-    call_number = (algorithms.sort_values("start").groupby("name").cumcount() + 1).reindex(algorithms.index)
+    by_start = algorithms.sort_values("start", kind="stable")
+    call_number = (by_start.groupby("name").cumcount() + 1).reindex(algorithms.index)
     lane, _ = _lanes(algorithms)
 
     keep = (durations >= min_duration_s).to_numpy()
@@ -108,7 +109,7 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
             col=1,
         )
         fig.add_trace(
-            go.Scattergl(x=cpu["t"], y=cpu["rss_mb"] / 1000.0, name="RAM", mode="lines"),
+            go.Scattergl(x=cpu["t"], y=cpu["rss_mb"] / 1024.0, name="RAM", mode="lines"),
             row=1,
             col=1,
             secondary_y=True,
@@ -126,7 +127,7 @@ def timeline(selection: Selection, min_duration_s: float, show_labels: bool) -> 
         fig.update_yaxes(categoryorder="array", categoryarray=_lanes(algorithms)[1][::-1], row=3, col=1)
 
     fig.update_yaxes(title_text="CPU (%)", row=1, col=1, secondary_y=False)
-    fig.update_yaxes(title_text="RAM (GB)", row=1, col=1, secondary_y=True, showgrid=False)
+    fig.update_yaxes(title_text="RAM (GiB)", row=1, col=1, secondary_y=True, showgrid=False)
     fig.update_yaxes(title_text="Disk (GB/s)", row=2, col=1)
     fig.update_yaxes(title_text="Thread · depth", row=3, col=1)
     fig.update_xaxes(title_text="Time (s)", row=3, col=1)

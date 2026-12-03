@@ -83,6 +83,7 @@ def bottlenecks(selection: Selection, min_self_s: float, disk_decades: int, max_
     lo, hi = int(np.floor(np.log10(floor))), int(np.ceil(np.log10(top)))
     hi = max(hi, lo + 1)
     decades = list(range(lo, hi + 1))
+    has_disk = bool(m["disk_observed_s"].notna().any())  # False when no selected run has a disk log
 
     fig = go.Figure(
         go.Scatter(
@@ -95,11 +96,11 @@ def bottlenecks(selection: Selection, min_self_s: float, disk_decades: int, max_
                 "sizemode": "area",
                 "sizeref": 2.0 * m["calls"].max() / max_marker_px**2,
                 "sizemin": 6,
-                "color": log_disk,
+                "color": log_disk if has_disk else "#B0B0B0",
                 "cmin": lo,
                 "cmax": hi,
                 "colorscale": "Inferno",
-                "showscale": True,
+                "showscale": has_disk,
                 "colorbar": {
                     "title": {"text": "Disk (GB/s)"},
                     "tickvals": decades,
@@ -109,7 +110,9 @@ def bottlenecks(selection: Selection, min_self_s: float, disk_decades: int, max_
             },
             customdata=np.column_stack([m["calls"], m["cores_used"], disk, m["n_runs"]]),
             hovertemplate="<b>%{text}</b><br>Self time: %{x:.3g} s<br>CPU utilisation: %{y:.1f}% "
-            "(%{customdata[1]:.2f} cores)<br>Disk: %{customdata[2]:.3g} GB/s<br>Calls: %{customdata[0]} "
+            "(%{customdata[1]:.2f} cores)<br>Disk: "
+            + ("%{customdata[2]:.3g} GB/s" if has_disk else "no log")
+            + "<br>Calls: %{customdata[0]} "
             "in %{customdata[3]} run(s)<extra></extra>",
         )
     )
@@ -125,6 +128,9 @@ def bottlenecks(selection: Selection, min_self_s: float, disk_decades: int, max_
         template=TEMPLATE,
         height=650,
         xaxis={"title": {"text": "Self time (s)"}, "type": "log"},
-        yaxis={"title": {"text": "CPU utilisation during self time (% of available cores)"}, "range": [0, 105]},
+        yaxis={
+            "title": {"text": "CPU utilisation during self time (% of available cores)"},
+            "range": [0, max(105.0, m["cpu_utilisation"].max() * 105.0)],
+        },
     )
     return fig
