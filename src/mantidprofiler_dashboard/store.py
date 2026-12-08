@@ -41,6 +41,8 @@ CATALOG_COLUMNS = [
     "has_disk",
     "warnings",
     # from the database (runner_image and repeat_id also from meta.json, if a sample copy wrote them)
+    "group",  # <script> · <image>: the repeats of one script on one image
+    "image",  # runner_image shortened by short_image
     "runner_image",
     "repeat_id",
     "handler_status",
@@ -121,12 +123,15 @@ class RunStore:
         for run in database.runs(batch_id).to_dict("records"):
             key = f"{batch_id}/{run['run_id']}"
             row = folders.get(key) or dict.fromkeys(CATALOG_COLUMNS)
+            group = f"{Path(run['script_path']).stem} · {short_image(run['runner_image'])}"
             row.update(
                 key=key,
                 session=batch_id,
                 run_id=str(run["run_id"]),
-                label=row["label"] or Path(run["script_path"]).stem,
+                label=f"{group} · repeat {run['repeat_id']}",
                 script=run["script_path"],
+                group=group,
+                image=short_image(run["runner_image"]),
                 runner_image=run["runner_image"],
                 repeat_id=run["repeat_id"],
                 handler_status=run["handler_status"],
@@ -152,6 +157,19 @@ class RunStore:
             row["has_profile"] = True
             rows.append(row)
         return pd.DataFrame(rows, columns=CATALOG_COLUMNS)
+
+
+def short_image(image: str | None) -> str:
+    """A runner image's name without its registry and owner, and a digest cut to 7 characters, as git
+    shortens commits: ``ghcr.io/fiaisis/mantid@sha256:7bf359f7...`` becomes ``mantid@7bf359f``, and
+    ``sample.local/mantid:A`` becomes ``mantid:A``."""
+    if not image:
+        return ""
+    name = image.rsplit("/", 1)[-1]
+    if "@" in name:
+        name, digest = name.split("@", 1)
+        name = f"{name}@{digest.split(':', 1)[-1][:7]}"
+    return name
 
 
 def _batch_session(batch: dict) -> dict:

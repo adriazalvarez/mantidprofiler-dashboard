@@ -81,7 +81,7 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
     store = RunStore(runs_dir, DatabaseCatalog(database) if database else None)
     empty = f"no batches in database {database.dbname}" if database else f"no sessions in {store.root}"
     app = Dash(__name__, title="Mantid profiler dashboard", assets_folder=str(ASSETS))
-    app.layout = build_layout()
+    app.layout = build_layout(with_database=database is not None)
 
     @app.callback(
         Output("session", "options"),
