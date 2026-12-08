@@ -5240,4 +5240,5 @@ packages:
   - plotly>=6.0
   - dash>=2.17
   - dash-ag-grid>=31
+  - psycopg[binary]>=3.2 ; extra == 'db'
   requires_python: '>=3.11'

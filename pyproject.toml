@@ -14,6 +14,10 @@ dependencies = [
   "dash-ag-grid>=31",
 ]
 
+[project.optional-dependencies]
+# the benchmark database as the catalog of batches and runs (catalog_db.py); without it, files only
+db = ["psycopg[binary]>=3.2"]
+
 [project.scripts]
 mantidprofiler-dashboard = "mantidprofiler_dashboard.cli:main"
 
