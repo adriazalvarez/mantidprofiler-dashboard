@@ -184,6 +184,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/poco-1.15.4-h33d2d5e_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/prometheus-cpp-1.3.0-h26ae035_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/psutil-7.2.2-py313hd42f317_4.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/psycopg-c-3.3.9-py313h4e53e26_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pthread-stubs-0.4-h7cc23a3_1004.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pyarrow-26.0.1-py313h78bf25f_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/pyarrow-core-26.0.1-py313hcba6aca_0_cpu.conda
@@ -285,6 +286,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/ply-3.11-pyhd8ed1ab_3.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pre-commit-4.7.0-pyha770c72_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/prettytable-3.19.0-pyhd8ed1ab_0.conda
+      - conda: https://conda.anaconda.org/conda-forge/noarch/psycopg-3.3.9-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pycparser-3.12-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pydantic-2.14.3-pyh5ded981_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/pyparsing-3.2.5-pyhcf101f3_0.conda
@@ -3123,7 +3125,7 @@ packages:
   license: BSD-3-Clause
   license_family: BSD
   purls:
-  - pkg:pypi/pandas?source=compressed-mapping
+  - pkg:pypi/pandas?source=hash-mapping
   run_exports: {}
   size: 17068803
   timestamp: 1793811636304
@@ -3232,6 +3234,23 @@ packages:
   run_exports: {}
   size: 228687
   timestamp: 1794808631245
+- conda: https://conda.anaconda.org/conda-forge/linux-64/psycopg-c-3.3.9-py313h4e53e26_1.conda
+  sha256: 3c05bc2d1ce5fee589f732d1114b12d49df75c55405ab914d603d1623bc59e64
+  md5: 5d035561c072dd92cc902d853120dc87
+  depends:
+  - python
+  - libpq
+  - __glibc >=2.17,<3.0.a0
+  - libgcc >=15
+  - libpq >=19.0,<20.0a0
+  - python_abi 3.13.* *_cp313
+  license: LGPL-3.0-only
+  license_family: LGPL
+  purls:
+  - pkg:pypi/psycopg-c?source=hash-mapping
+  run_exports: {}
+  size: 414142
+  timestamp: 1795172538537
 - conda: https://conda.anaconda.org/conda-forge/linux-64/pthread-stubs-0.4-h7cc23a3_1004.conda
   sha256: 4a44fd00ea73b79ca2c89b0727b9ccf61c506ead71e67a9abfa4c590042b5a4a
   md5: bb66b610707b811e3c65181a6431e7a8
@@ -4792,6 +4811,22 @@ packages:
   run_exports: {}
   size: 39397
   timestamp: 1794946688196
+- conda: https://conda.anaconda.org/conda-forge/noarch/psycopg-3.3.9-pyh5ded981_1.conda
+  sha256: c6fe1dd24e4f530fb1c13c40a6689f3413b683f79740aae3620c1f79d55a6640
+  md5: acec85aea19ebe36175f13031317ac2c
+  depends:
+  - python >=3.11
+  - psycopg-c >=3.3.9,<3.3.9.0.0.1.0a0
+  - typing_extensions >=4.6
+  - libpq
+  - python
+  license: LGPL-3.0-only
+  license_family: LGPL
+  purls:
+  - pkg:pypi/psycopg?source=compressed-mapping
+  run_exports: {}
+  size: 159722
+  timestamp: 1795172538537
 - conda: https://conda.anaconda.org/conda-forge/noarch/pycparser-3.12-pyh5ded981_1.conda
   sha256: eefb1b2140c1a6c33a85186f954e857e1a824365deeda4e11db9b99c1b5950aa
   md5: 3c2d671ef0bc5a0e8d1f7e6c4286af0b
@@ -5084,7 +5119,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/virtualenv?source=compressed-mapping
+  - pkg:pypi/virtualenv?source=hash-mapping
   run_exports: {}
   size: 4374883
   timestamp: 1794927253909

@@ -53,6 +53,7 @@ dash-ag-grid = ">=35.3.0,<36"
 mantid = ">=6.10"
 mantidprofiler = ">=1.4"
 matplotlib = "*"  # some system tests (e.g. single crystal) import it; the mantid package does not
+psycopg = ">=3.2"  # scripts/seed_sample_db.py now; the optional database catalog later
 
 [tool.pixi.feature.developer.dependencies]
 pre-commit = "*"
