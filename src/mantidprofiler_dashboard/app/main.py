@@ -12,6 +12,7 @@ from typing import Any
 from dash import ALL, Dash, Input, Output, State, no_update
 
 from mantidprofiler_dashboard.app.layout import build_layout, controls_for, run_details
+from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
 from mantidprofiler_dashboard.figures import REGISTRY
 from mantidprofiler_dashboard.figures.registry import message_figure
 from mantidprofiler_dashboard.store import NO_WINDOW, RunStore, Selection, Window
@@ -29,11 +30,12 @@ def catalog_rows(store: RunStore, session_id: str | None) -> list[dict]:
 
 
 def session_options(store: RunStore) -> list[dict]:
-    """Dropdown entries, newest session first: label, number of runs and date."""
+    """Dropdown entries, newest session first: label, number of runs (and failed ones) and date."""
     options = []
     for s in store.sessions():
         date = (s.get("created_utc") or "")[:10]
-        text = f"{s['label']} · {s['n_runs']} run(s)" + (f" · {date}" if date else "")
+        failed = f", {s['n_failed']} failed" if s.get("n_failed") else ""
+        text = f"{s['label']} · {s['n_runs']} run(s){failed}" + (f" · {date}" if date else "")
         options.append({"label": text, "value": s["session_id"]})
     return options
 
@@ -73,9 +75,11 @@ def render_figure(
         return message_figure(f"{spec.title} failed: {type(error).__name__}: {error}")
 
 
-def create_app(runs_dir: Path | str) -> Dash:
-    """The dashboard over a runs folder: the page from layout.py and the callbacks that drive it."""
-    store = RunStore(runs_dir)
+def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -> Dash:
+    """The dashboard over a runs folder, and the database's batches if one is given: the page from
+    layout.py and the callbacks that drive it."""
+    store = RunStore(runs_dir, DatabaseCatalog(database) if database else None)
+    empty = f"no batches in database {database.dbname}" if database else f"no sessions in {store.root}"
     app = Dash(__name__, title="Mantid profiler dashboard", assets_folder=str(ASSETS))
     app.layout = build_layout()
 
@@ -100,7 +104,7 @@ def create_app(runs_dir: Path | str) -> Dash:
     def show_session(session_id, _n_clicks):
         # also on rescan: the session may be unchanged, which alone would not run this again
         rows = catalog_rows(store, session_id)
-        return rows, f"{len(rows)} run(s)" if session_id else f"no sessions in {store.root}"
+        return rows, f"{len(rows)} run(s)" if session_id else empty
 
     @app.callback(Output("run-details", "children"), Input("runs-grid", "cellClicked"), Input("runs-grid", "rowData"))
     def show_run_details(clicked, rows):
