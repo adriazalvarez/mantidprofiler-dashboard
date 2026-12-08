@@ -18,7 +18,7 @@ def _fmt(spec: str) -> dict:
 
 
 # Default column order; columns can still be dragged around in the table.
-COLUMN_DEFS = [
+COLUMN_DEFS: list[dict] = [
     {"field": "label", "headerName": "Run", "pinned": "left", "minWidth": 200},
     {"field": "run_id", "headerName": "Run id", "minWidth": 220},
     {"field": "script", "minWidth": 200},
@@ -43,6 +43,32 @@ COLUMN_DEFS = [
     {"field": "tags"},
     {"field": "warnings", "tooltipField": "warnings"},
 ]
+
+# With a database, after the Run column: what each run was and how it ended. Filter the Group column
+# and use the select-all box to select every repeat of a script on one image.
+DATABASE_COLUMN_DEFS: list[dict] = [
+    {"field": "group", "headerName": "Group", "minWidth": 200},
+    {"field": "image", "headerName": "Image", "tooltipField": "runner_image"},
+    {"field": "repeat_id", "headerName": "Repeat", "filter": "agNumberColumnFilter", "maxWidth": 110},
+    {
+        "field": "handler_status",
+        "headerName": "Status",
+        "cellClassRules": {"status-failed": "params.value != null && params.value !== 'SUCCESSFUL'"},
+    },
+    {
+        "field": "elapsed_seconds",
+        "headerName": "Elapsed (s)",
+        "headerTooltip": "The benchmark's own elapsed time, from its results",
+        "valueFormatter": _fmt(".1f"),
+        "filter": "agNumberColumnFilter",
+    },
+    {"field": "status_message", "headerName": "Message", "tooltipField": "status_message", "minWidth": 200},
+]
+
+
+def column_defs(with_database: bool) -> list[dict]:
+    """The run table's columns: the database's right after the Run column, if there is a database."""
+    return COLUMN_DEFS[:1] + (DATABASE_COLUMN_DEFS if with_database else []) + COLUMN_DEFS[1:]
 
 
 # ---------------------------------------------------------------- building blocks
@@ -110,11 +136,11 @@ def controls_for(spec: FigureSpec) -> list:
 # ---------------------------------------------------------------- page
 
 
-def runs_panel() -> html.Section:
+def runs_panel(with_database: bool = False) -> html.Section:
     grid = dag.AgGrid(
         id="runs-grid",
         className="runs-grid",
-        columnDefs=COLUMN_DEFS,
+        columnDefs=column_defs(with_database),
         rowData=[],
         getRowId="params.data.key",  # <session>/<run_id>
         defaultColDef={"sortable": True, "resizable": True, "filter": True, "floatingFilter": True},
@@ -125,8 +151,12 @@ def runs_panel() -> html.Section:
                 "mode": "multiRow",
                 "checkboxes": False,
                 "headerCheckbox": True,
+                "selectAll": "filtered",  # the header box selects the rows the filters show, not every row
                 "enableClickSelection": True,
+                # a run the database lists but that left no profile has nothing to plot
+                "isRowSelectable": {"function": "params.data.has_profile !== false"},
             },
+            "rowClassRules": {"run-no-profile": "params.data.has_profile === false"},
             # the column that holds the select-all checkbox: narrow, and first
             "selectionColumnDef": {"pinned": "left", "width": 44, "minWidth": 44, "maxWidth": 44, "resizable": False},
             "tooltipShowDelay": 300,
@@ -140,11 +170,17 @@ def runs_panel() -> html.Section:
     )
     return panel(
         "Runs",
-        html.Div(session, className="session-bar"),
+        html.Div([session, html.P(id="session-problem", className="catalog-problem")], className="session-bar"),
         html.Div(grid, className="runs-grid-box"),
-        actions=[html.Span(id="run-count", className="muted"), html.Button("Rescan folder", id="rescan", n_clicks=0)],
+        actions=[
+            html.Span(id="run-count", className="muted"),
+            html.Button("Rescan", id="rescan", n_clicks=0, title="Read the sessions and runs again"),
+        ],
         class_name="runs-panel",
     )
+
+
+WIDE_FACTS = ("Script", "Start (UTC)", "Image", "Message")  # long values: a whole row of the panel
 
 
 def _number(value, spec: str, unit: str = "") -> str:
@@ -163,7 +199,16 @@ def run_details(row: dict | None) -> list:
     tags = [t for t in (row.get("tags") or "").split(", ") if t]
     warnings = [w for w in (row.get("warnings") or "").split(" | ") if w]
     logs = [name for name, present in (("CPU", row.get("has_cpu")), ("disk", row.get("has_disk"))) if present]
-    facts = [
+    has_profile = row.get("has_profile") is not False
+    # from the database, when there is one
+    benchmark = [
+        ("Status", row.get("handler_status") or "–"),
+        ("Image", row.get("runner_image") or "–"),
+        ("Repeat", _number(row.get("repeat_id"), ".0f")),
+        ("Elapsed", _number(row.get("elapsed_seconds"), ".1f", " s")),
+        ("Message", row.get("status_message") or "–"),
+    ]
+    profile = [
         ("Script", row.get("script") or "–"),
         ("Start (UTC)", _start(row.get("start_utc"))),
         ("Duration", _number(row.get("duration_s"), ".1f", " s")),
@@ -175,6 +220,7 @@ def run_details(row: dict | None) -> list:
         ("Host", row.get("host") or "–"),
         ("Logs", " and ".join(logs) or "none"),
     ]
+    facts = (benchmark if row.get("handler_status") else []) + (profile if has_profile else [])
     header = html.Div(
         [
             html.H2(row.get("label") or row["run_id"], className="panel-title"),
@@ -189,13 +235,15 @@ def run_details(row: dict | None) -> list:
             # value whole if it still does not fit
             html.Div(
                 [html.Dt(name), html.Dd(value, title=value)],
-                className="fact fact--wide" if name in ("Script", "Start (UTC)") else "fact",
+                className="fact fact--wide" if name in WIDE_FACTS else "fact",
             )
             for name, value in facts
         ],
         className="facts",
     )
     children = [header, body]
+    if not has_profile:
+        children.append(html.P("This run left no profile, so there is nothing to plot.", className="muted"))
     if warnings:
         children.append(html.Ul([html.Li(w) for w in warnings], className="run-warnings"))
     return children
@@ -265,7 +313,7 @@ def figure_panel() -> html.Section:
     )
 
 
-def build_layout() -> html.Div:
+def build_layout(with_database: bool = False) -> html.Div:
     return html.Div(
         [
             html.Header(html.H1("Mantid profiler dashboard", className="app-title"), className="app-header"),
@@ -273,7 +321,7 @@ def build_layout() -> html.Div:
                 [
                     # details of the clicked run sit above the table it was clicked in, so the
                     # figure starts at the top of the page
-                    html.Aside([details_panel(), runs_panel()], className="side-column"),
+                    html.Aside([details_panel(), runs_panel(with_database)], className="side-column"),
                     html.Main(figure_panel(), className="main-column"),
                 ],
                 className="workspace",

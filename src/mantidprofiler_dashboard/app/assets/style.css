@@ -23,6 +23,7 @@
   --accent-soft: #e8f0fd;
   --warning-text: #7a4a00;
   --warning-bg: #fff4e0;
+  --error-text: #a3302a;
 
   --radius: 8px;
   --radius-sm: 6px;
@@ -223,6 +224,28 @@ body {
 .runs-grid .ag-row.row-drag-preview {
   background-color: var(--accent-soft);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* a run the database lists without a profile: shown, but it can't be selected */
+.runs-grid .ag-row.run-no-profile {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* the sessions or runs could not be read, e.g. the database is down; empty (and hidden) otherwise */
+.catalog-problem {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--error-text);
+}
+
+.catalog-problem:empty {
+  display: none;
+}
+
+.runs-grid .status-failed {
+  color: var(--error-text);
+  font-weight: 500;
 }
 
 /* ------------------------------------------------------------------ run details */

@@ -1,4 +1,8 @@
-"""Command line: import runs into sessions, list them, rebuild derived data, and serve the dashboard."""
+"""Command line: import runs into sessions, list them, rebuild derived data, and serve the dashboard.
+
+``list``, ``sessions`` and ``serve`` read the benchmark database too when DASHBOARD_DB_NAME is set (see
+``catalog_db`` for the DASHBOARD_DB_* variables).
+"""
 
 from __future__ import annotations
 
@@ -45,10 +49,17 @@ def _import(args) -> int:
     return 1 if failed else 0
 
 
-def _list(args) -> None:
+def _store(args):
+    """The runs folder, with the database from DASHBOARD_DB_* if it is set."""
+    from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
     from mantidprofiler_dashboard.store import RunStore
 
-    catalog = RunStore(args.runs_dir).catalog(args.session)
+    settings = DatabaseSettings.from_env()
+    return RunStore(args.runs_dir, DatabaseCatalog(settings) if settings else None)
+
+
+def _list(args) -> None:
+    catalog = _store(args).catalog(args.session)
     if catalog.empty:
         print(f"no runs in {args.runs_dir}" + (f" session {args.session}" if args.session else ""))
         return
@@ -57,9 +68,7 @@ def _list(args) -> None:
 
 
 def _sessions(args) -> None:
-    from mantidprofiler_dashboard.store import RunStore
-
-    sessions = RunStore(args.runs_dir).sessions()
+    sessions = _store(args).sessions()
     if not sessions:
         print(f"no sessions in {args.runs_dir}")
         return
@@ -76,8 +85,9 @@ def _reindex(args) -> None:
 
 def _serve(args) -> None:
     from mantidprofiler_dashboard.app import create_app
+    from mantidprofiler_dashboard.catalog_db import DatabaseSettings
 
-    create_app(args.runs_dir).run(host=args.host, port=args.port, debug=args.debug)
+    create_app(args.runs_dir, DatabaseSettings.from_env()).run(host=args.host, port=args.port, debug=args.debug)
 
 
 def main(argv=None) -> int:

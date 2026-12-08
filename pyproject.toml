@@ -1,7 +1,7 @@
 [project]
 name = "mantidprofiler-dashboard"
 description = "Browse, merge and compare mantidprofiler runs in a plotly Dash web UI"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }
@@ -13,6 +13,10 @@ dependencies = [
   "dash>=2.17",
   "dash-ag-grid>=31",
 ]
+
+[project.optional-dependencies]
+# the benchmark database as the catalog of batches and runs (catalog_db.py); without it, files only
+db = ["psycopg[binary]>=3.2"]
 
 [project.scripts]
 mantidprofiler-dashboard = "mantidprofiler_dashboard.cli:main"
@@ -26,6 +30,10 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "mantidprofiler_dashboard.app" = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:dash"  # Dash's own browser-testing plugin: unused here, and it warns on load
 
 [tool.ruff]
 line-length = 120
@@ -53,12 +61,15 @@ dash-ag-grid = ">=35.3.0,<36"
 mantid = ">=6.10"
 mantidprofiler = ">=1.4"
 matplotlib = "*"  # some system tests (e.g. single crystal) import it; the mantid package does not
+psycopg = ">=3.2"  # scripts/seed_sample_db.py now; the optional database catalog later
 
 [tool.pixi.feature.developer.dependencies]
 pre-commit = "*"
+pytest = ">=9.2.0,<10"
 
 [tool.pixi.environments]
 default = { features = ["developer"], solve-group = "default" }
 
 [tool.pixi.tasks]
 serve = "mantidprofiler-dashboard serve"
+test = "pytest"

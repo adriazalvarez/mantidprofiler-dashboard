@@ -33,7 +33,7 @@
         const nodes = [];
         for (let i = lo; i <= hi; i++) {
           const node = api.getDisplayedRowAtIndex(i);
-          if (node) nodes.push(node);
+          if (node && node.selectable) nodes.push(node);  // isRowSelectable: rows without a profile
         }
         if (!additive) api.deselectAll();
         api.setNodesSelected({ nodes, newValue: true });
