@@ -1,26 +1,17 @@
-"""Copy sessions of a runs folder into the benchmark VM's layout, as sample data for local testing.
+"""Copy sessions into the benchmark VM's folder layout, as sample data for local testing.
 
-On the VM a run's folder is named after its row in the ``benchmark_runs`` table:
+    <out>/<batch_id>/<run_id>/     batch_id: a UUID; run_id: 1, 2, 3 ...
 
-    <out>/<batch_id>/session.json            batch_id: a UUID
-    <out>/<batch_id>/<run_id>/meta.json ...   run_id: 1, 2, 3 ... numbered as the handler numbers them
+Each session becomes one batch, with the same UUID every time. With several ``--image``s or
+``--repeats`` above 1, each run is copied once per image and repeat, numbered script, then image, then
+repeat, as the handler numbers them. The copies are identical: this tests the layout, not measurements.
 
-Each session becomes one batch. The handler runs every script on every image, ``repeats`` times, and
-numbers the runs script by script, then image by image, then repeat by repeat. With ``--image`` given
-more than once, or ``--repeats`` above 1, each run is copied once per image and repeat in that order:
-the copies are identical, so this only tests grouping, not measurements. ``runner_image`` and
-``repeat_id`` are written into each copy's meta.json, for a database seed to read back.
-
-The batch UUID is derived from the session id (and the images and repeats, if not the defaults), so
-running this again gives the same ids. ``session_id`` and ``run_id`` are rewritten in the JSON files;
-``sample_source`` records where each copy came from. The runs folder is only read.
-
-    pixi run python scripts/make_batch_sample.py --out ~/mantid-linux/sample_profiles \\
+    pixi run python scripts/sample_data/make_batch_sample.py --out ~/mantid-linux/sample_profiles \\
         20261119T144026 20261201T164419
-    pixi run python scripts/make_batch_sample.py --out ~/mantid-linux/sample_profiles \\
+    pixi run python scripts/sample_data/make_batch_sample.py --out ~/mantid-linux/sample_profiles \\
         --image sample.local/mantid:A --image sample.local/mantid:B --repeats 3 20261201T164419
 
-What each numbered folder holds, from inside a batch folder (the loop keeps the runs in number order):
+To see what each numbered folder holds, from inside a batch folder:
 
     for f in $(ls -v */meta.json); do grep -H -E '"(label|runner_image|repeat_id)"' "$f"; done
 """

@@ -1,20 +1,15 @@
-"""Fill a local benchmark database with fake ``benchmark_runs`` rows matching the sample batches.
+"""Write fake ``benchmark_runs`` rows matching the sample batches into a local database.
 
-Reads the folders made by ``make_batch_sample.py`` and writes, for each batch:
+For each batch made by ``make_batch_sample.py``: one successful row per run folder, plus one failed
+run without a folder. Running it again replaces the batch's rows.
 
-- one successful row per run folder: ``batch_id`` and ``run_id`` from the folder names, the image and
-  repeat from its meta.json, and the values the enterprise handler stores for a successful FIA job;
-- one extra failed row with no folder, as for a script that failed on FIA and left no profile.
-
-Each batch's rows are deleted and written again, in one transaction, so running this twice is safe.
-
-Connects like the enterprise repo's Alembic ``env.py``: to 127.0.0.1:5432, with the credentials in
-the env file named by POSTGRES_ENV_FILE (or --env-file). **It refuses any env file whose name doesn't
-end in .local**, because with an SSH tunnel open 127.0.0.1:5432 is the VM's real database.
+It connects to 127.0.0.1:5432 with the login in the env file given by POSTGRES_ENV_FILE (or
+--env-file), and refuses any file whose name doesn't end in ``.local``: with an SSH tunnel open,
+127.0.0.1:5432 is the VM's real database.
 
     export POSTGRES_ENV_FILE=~/mantid-linux/enterprise/src/infrastructure/.postgres_env.local
-    pixi run python scripts/seed_sample_db.py ~/mantid-linux/sample_profiles --dry-run
-    pixi run python scripts/seed_sample_db.py ~/mantid-linux/sample_profiles
+    pixi run python scripts/sample_data/seed_sample_db.py ~/mantid-linux/sample_profiles --dry-run
+    pixi run python scripts/sample_data/seed_sample_db.py ~/mantid-linux/sample_profiles
 """
 
 from __future__ import annotations
