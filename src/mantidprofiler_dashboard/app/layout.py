@@ -151,6 +151,7 @@ def runs_panel(with_database: bool = False) -> html.Section:
                 "mode": "multiRow",
                 "checkboxes": False,
                 "headerCheckbox": True,
+                "selectAll": "filtered",  # the header box selects the rows the filters show, not every row
                 "enableClickSelection": True,
                 # a run the database lists but that left no profile has nothing to plot
                 "isRowSelectable": {"function": "params.data.has_profile !== false"},
