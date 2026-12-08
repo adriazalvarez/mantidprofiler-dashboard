@@ -31,6 +31,10 @@ where = ["src"]
 [tool.setuptools.package-data]
 "mantidprofiler_dashboard.app" = ["assets/*"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:dash"  # Dash's own browser-testing plugin: unused here, and it warns on load
+
 [tool.ruff]
 line-length = 120
 
@@ -61,9 +65,11 @@ psycopg = ">=3.2"  # scripts/seed_sample_db.py now; the optional database catalo
 
 [tool.pixi.feature.developer.dependencies]
 pre-commit = "*"
+pytest = ">=9.2.0,<10"
 
 [tool.pixi.environments]
 default = { features = ["developer"], solve-group = "default" }
 
 [tool.pixi.tasks]
 serve = "mantidprofiler-dashboard serve"
+test = "pytest"
