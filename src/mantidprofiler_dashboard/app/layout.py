@@ -169,9 +169,12 @@ def runs_panel(with_database: bool = False) -> html.Section:
     )
     return panel(
         "Runs",
-        html.Div(session, className="session-bar"),
+        html.Div([session, html.P(id="session-problem", className="catalog-problem")], className="session-bar"),
         html.Div(grid, className="runs-grid-box"),
-        actions=[html.Span(id="run-count", className="muted"), html.Button("Rescan folder", id="rescan", n_clicks=0)],
+        actions=[
+            html.Span(id="run-count", className="muted"),
+            html.Button("Rescan", id="rescan", n_clicks=0, title="Read the sessions and runs again"),
+        ],
         class_name="runs-panel",
     )
 

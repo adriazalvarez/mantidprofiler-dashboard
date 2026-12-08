@@ -232,6 +232,17 @@ body {
   font-style: italic;
 }
 
+/* the sessions or runs could not be read, e.g. the database is down; empty (and hidden) otherwise */
+.catalog-problem {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--error-text);
+}
+
+.catalog-problem:empty {
+  display: none;
+}
+
 .runs-grid .status-failed {
   color: var(--error-text);
   font-weight: 500;

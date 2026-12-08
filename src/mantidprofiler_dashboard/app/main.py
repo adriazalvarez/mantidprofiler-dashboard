@@ -9,7 +9,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from dash import ALL, Dash, Input, Output, State, no_update
+from dash import ALL, Dash, Input, Output, State, html, no_update
 
 from mantidprofiler_dashboard.app.layout import build_layout, controls_for, run_details
 from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
@@ -38,6 +38,14 @@ def session_options(store: RunStore) -> list[dict]:
         text = f"{s['label']} · {s['n_runs']} run(s){failed}" + (f" · {date}" if date else "")
         options.append({"label": text, "value": s["session_id"]})
     return options
+
+
+def catalog_problem(store: RunStore, error: Exception) -> str:
+    """What to show in the page when the sessions or runs can't be read: the database being down,
+    usually. The traceback goes to the server log."""
+    source = "the database" if store.database is not None else f"the runs folder {store.root}"
+    first_line = (str(error).strip().splitlines() or [""])[0]
+    return f"Can't read {source} ({type(error).__name__}: {first_line}). Press Rescan to try again."
 
 
 def _seconds(value) -> float | None:
@@ -86,14 +94,19 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
     @app.callback(
         Output("session", "options"),
         Output("session", "value"),
+        Output("session-problem", "children"),
         Input("rescan", "n_clicks"),
         State("session", "value"),
     )
     def session_choices(_n_clicks, current):
         # on page load and on rescan: keep the chosen session if it still exists, else the newest
-        options = session_options(store)
+        try:
+            options = session_options(store)
+        except Exception as error:  # noqa: BLE001 - say so in the page rather than leave it empty
+            LOG.exception("listing sessions failed")
+            return [], None, catalog_problem(store, error)
         values = [o["value"] for o in options]
-        return options, (current if current in values else (values[0] if values else None))
+        return options, (current if current in values else (values[0] if values else None)), ""
 
     @app.callback(
         Output("runs-grid", "rowData"),
@@ -103,7 +116,11 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
     )
     def show_session(session_id, _n_clicks):
         # also on rescan: the session may be unchanged, which alone would not run this again
-        rows = catalog_rows(store, session_id)
+        try:
+            rows = catalog_rows(store, session_id)
+        except Exception as error:  # noqa: BLE001 - say so in the page rather than leave it empty
+            LOG.exception("listing the runs of %s failed", session_id)
+            return [], html.Span(catalog_problem(store, error), className="catalog-problem")
         return rows, f"{len(rows)} run(s)" if session_id else empty
 
     @app.callback(Output("run-details", "children"), Input("runs-grid", "cellClicked"), Input("runs-grid", "rowData"))
