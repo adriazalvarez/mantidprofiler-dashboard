@@ -20,9 +20,9 @@ PACKAGE = "mantidprofiler_dashboard"
 
 SERVING = [f"{PACKAGE}.app", f"{PACKAGE}.figures", f"{PACKAGE}.store", f"{PACKAGE}.catalog_db", f"{PACKAGE}.wsgi"]
 DATA = [f"{PACKAGE}.io.raw", f"{PACKAGE}.io.bundle", f"{PACKAGE}.analysis.stats", f"{PACKAGE}.analysis.tree",
-        f"{PACKAGE}.ingest"]  # fmt: skip
+        f"{PACKAGE}.ingest", f"{PACKAGE}.transform"]  # fmt: skip
 
-DATA_ONLY = [f"{PACKAGE}.io.raw", f"{PACKAGE}.ingest", f"{PACKAGE}.analysis.tree"]
+DATA_ONLY = [f"{PACKAGE}.io.raw", f"{PACKAGE}.ingest", f"{PACKAGE}.analysis.tree", f"{PACKAGE}.transform"]
 SERVING_ONLY = [*SERVING, "dash", "plotly", "dash_ag_grid", "psycopg"]
 
 

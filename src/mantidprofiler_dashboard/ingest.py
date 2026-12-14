@@ -38,6 +38,8 @@ _DISK_COLUMNS = {
     "write_bytes": "write_storage_gbps",
 }
 DISK_UNITS = {"Gbps": 1.0 / 8.0, "GBps": 1.0}  # factor to GB/s
+# disk_unit as mantidprofiler's run mode writes it in run_meta.json -> the names above
+RUN_META_DISK_UNITS = {"Gb/s": "Gbps", "GB/s": "GBps", "Gbps": "Gbps", "GBps": "GBps"}
 
 # Peak CPU is averaged over this long: single samples can be far above the real use, because the
 # system counts CPU time in steps of 10 ms and samples can be much closer together than that.
@@ -186,6 +188,30 @@ def _new_run_dir(session_dir: Path, run_id: str) -> Path:
     return run_dir
 
 
+def _run_meta_disk_unit(extra: dict) -> str | None:
+    """The disk unit recorded in run_meta.json, as one of DISK_UNITS, or None if not recorded."""
+    recorded = extra.get("disk_unit")
+    if recorded is None:
+        return None
+    if recorded not in RUN_META_DISK_UNITS:
+        raise ValueError(f"{RUN_META_FILE}: unknown disk_unit {recorded!r}, expected one of {list(RUN_META_DISK_UNITS)}")
+    return RUN_META_DISK_UNITS[recorded]
+
+
+def _named_run_dir(session_dir: Path, run_id: str) -> Path:
+    """Create the run's folder with exactly this name: the dashboard joins it to the database's run_id.
+    A folder with a meta.json is a finished import, and is refused rather than renamed, so a run is
+    never imported twice. A folder without one is what a failed or interrupted import left behind
+    (meta.json is written last), so it is removed and the import starts again."""
+    run_dir = session_dir / _slug(run_id)
+    if (run_dir / bundle.META_FILE).exists():
+        raise FileExistsError(f"{run_dir} has already been imported")
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir()
+    return run_dir
+
+
 def import_run(
     source: Path,
     runs_dir: Path,
@@ -197,17 +223,21 @@ def import_run(
     script: str | None = None,
     host: str | None = None,
     tags: list[str] | None = None,
-    disk_unit: str = "Gbps",
+    disk_unit: str | None = None,
     nthreads: int | None = None,
     copy_raw: bool = False,
+    run_id: str | None = None,
 ) -> Path:
     """Import one run into a session (default: the batch folder it was recorded in) and return its
-    bundle folder."""
+    bundle folder. With ``run_id`` the folder gets exactly that name, as the transform needs
+    (``<batch_id>/<run_id>/``); without it, ``<start time>_<label>``."""
     timings_path, cpu_path, disk_path = resolve_sources(Path(source), cpu_path, disk_path)
     extra = {}
     run_meta_path = timings_path.parent / RUN_META_FILE
     if run_meta_path.exists():
         extra = json.loads(run_meta_path.read_text())
+    # given as an argument > run_meta.json > the default
+    disk_unit = disk_unit or _run_meta_disk_unit(extra) or "Gbps"
 
     timings = parse_timings(timings_path)
     cpu_log = parse_cpu_log(cpu_path) if cpu_path else None
@@ -218,7 +248,9 @@ def import_run(
     session_id = _slug(session) if session else default_session_id(timings_path)
     session_dir = ensure_session(runs_dir, session_id, session_label, None if session else batch_dir)
 
-    nthreads = int(nthreads or extra.get("nthreads") or timings.max_threads or 1)
+    # given as an argument > run_meta.json (nthreads from profile_runs.py, cpus from mantidprofiler's
+    # run mode) > the timings header's MAX_THREAD, which is often wrong
+    nthreads = int(nthreads or extra.get("nthreads") or extra.get("cpus") or timings.max_threads or 1)
     sources = {
         "timings": str(timings_path.resolve()),
         "cpu": str(cpu_path.resolve()) if cpu_path else None,
@@ -239,7 +271,10 @@ def import_run(
 
     start = datetime.fromtimestamp(t0, tz=timezone.utc)
     label = label or extra.get("label") or timings_path.parent.name or timings_path.stem
-    run_dir = _new_run_dir(session_dir, f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}")
+    if run_id is not None:
+        run_dir = _named_run_dir(session_dir, run_id)
+    else:
+        run_dir = _new_run_dir(session_dir, f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}")
 
     meta = {
         "run_id": run_dir.name,

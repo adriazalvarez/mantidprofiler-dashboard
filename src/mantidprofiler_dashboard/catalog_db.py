@@ -35,6 +35,15 @@ BATCHES_SQL = """
     ORDER BY min(created_at) DESC, batch_id
 """
 
+# The transform's to-do list: runs whose raw profiler files the handler has collected
+# (the handler's profiler_status and profiler_directory columns, enterprise migration eb719f42a503).
+COLLECTED_SQL = """
+    SELECT batch_id::text AS batch_id, run_id, profiler_directory
+    FROM dashboard_runs
+    WHERE profiler_status = 'collected' AND profiler_directory IS NOT NULL
+    ORDER BY created_at, batch_id, run_id
+"""
+
 RUNS_SQL = """
     SELECT batch_id::text AS batch_id, run_id, repeat_id, script_path, runner_image,
            handler_status, fia_state, results_status, status_message,
@@ -88,6 +97,10 @@ class DatabaseCatalog:
         # results is the benchmark's own JSON: a missing or non-numeric elapsed time becomes NaN
         runs["elapsed_seconds"] = pd.to_numeric(runs["elapsed_seconds"], errors="coerce")
         return runs
+
+    def collected_runs(self) -> pd.DataFrame:
+        """Runs with collected raw profiler files, oldest first: batch_id, run_id, profiler_directory."""
+        return self._query(COLLECTED_SQL)
 
     def _query(self, sql: str, params: tuple = ()) -> pd.DataFrame:
         import psycopg  # optional dependency: only needed once a database is configured
