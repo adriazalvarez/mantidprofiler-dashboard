@@ -88,9 +88,9 @@ def _reindex(args) -> None:
 
 
 def _transform(args) -> int:
-    """For now only: list the runs it would import (collected in the database, not yet on disk)."""
+    """Import every run collected in the database and not yet on disk, once."""
     from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
-    from mantidprofiler_dashboard.transform import pending_runs
+    from mantidprofiler_dashboard.transform import FAILED, pending_runs, transform_run
 
     settings = DatabaseSettings.from_env()
     if settings is None:
@@ -99,9 +99,13 @@ def _transform(args) -> int:
     collected = DatabaseCatalog(settings).collected_runs().to_dict("records")
     pending = pending_runs(collected, args.runs_dir)
     print(f"database {settings.dbname} on {settings.host}: {len(collected)} runs collected, {len(pending)} to import")
+    failed = 0
     for run in pending:
-        print(f"  would import {run['batch_id']}/{run['run_id']} from {run['profiler_directory']}")
-    return 0
+        batch_id, run_id = run["batch_id"], run["run_id"]
+        outcome = transform_run(Path(run["profiler_directory"]), args.runs_dir, batch_id, run_id)
+        print(f"  {batch_id}/{run_id}: {outcome}" + (f", see {batch_id}/{run_id}.failed" if outcome == FAILED else ""))
+        failed += outcome == FAILED
+    return 1 if failed else 0
 
 
 def _serve(args) -> None:
