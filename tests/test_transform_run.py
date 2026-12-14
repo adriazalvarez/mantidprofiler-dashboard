@@ -64,3 +64,11 @@ def test_pending_leaves_out_done_and_failed_runs(tmp_path):
     ]
     pending = pending_runs(collected, profiles)
     assert [(run["batch_id"], run["run_id"]) for run in pending] == [(BATCH, "3")]  # run_id as the folder name
+
+
+def test_pending_includes_failed_runs_when_retrying(tmp_path):
+    bad, profiles = raw_run(tmp_path / "bad", "broken\n"), tmp_path / "profiles"
+    transform_run(bad, profiles, BATCH, "2")
+    collected = [{"batch_id": BATCH, "run_id": 2, "profiler_directory": str(bad)}]
+    assert pending_runs(collected, profiles) == []
+    assert [run["run_id"] for run in pending_runs(collected, profiles, retry_failed=True)] == ["2"]

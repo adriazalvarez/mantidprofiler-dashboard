@@ -87,25 +87,49 @@ def _reindex(args) -> None:
     print(f"rebuilt {len(rebuilt)} run(s)" + (": " + ", ".join(rebuilt) if rebuilt else ""))
 
 
-def _transform(args) -> int:
-    """Import every run collected in the database and not yet on disk, once."""
-    from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
+def _transform_pass(catalog, runs_dir: Path, retry_failed: bool, quiet: bool) -> int:
+    """One pass: import every collected run not yet on disk. Returns the number that failed.
+    ``quiet`` prints nothing when there is nothing to do (the repeating service, every lap)."""
     from mantidprofiler_dashboard.transform import FAILED, pending_runs, transform_run
+
+    collected = catalog.collected_runs().to_dict("records")
+    pending = pending_runs(collected, runs_dir, retry_failed)
+    if pending or not quiet:
+        print(f"{len(collected)} runs collected, {len(pending)} to import", flush=True)
+    failed = 0
+    for run in pending:
+        batch_id, run_id = run["batch_id"], run["run_id"]
+        outcome = transform_run(Path(run["profiler_directory"]), runs_dir, batch_id, run_id, retry_failed)
+        note = f", see {batch_id}/{run_id}.failed" if outcome == FAILED else ""
+        print(f"  {batch_id}/{run_id}: {outcome}{note}", flush=True)
+        failed += outcome == FAILED
+    return failed
+
+
+def _transform(args) -> int:
+    """Import every run collected in the database and not yet on disk: once, or every N seconds."""
+    import time
+
+    from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
 
     settings = DatabaseSettings.from_env()
     if settings is None:
         print("transform needs the benchmark database: set DASHBOARD_DB_NAME (and _HOST, _USER, _PASSWORD)")
         return 2
-    collected = DatabaseCatalog(settings).collected_runs().to_dict("records")
-    pending = pending_runs(collected, args.runs_dir)
-    print(f"database {settings.dbname} on {settings.host}: {len(collected)} runs collected, {len(pending)} to import")
-    failed = 0
-    for run in pending:
-        batch_id, run_id = run["batch_id"], run["run_id"]
-        outcome = transform_run(Path(run["profiler_directory"]), args.runs_dir, batch_id, run_id)
-        print(f"  {batch_id}/{run_id}: {outcome}" + (f", see {batch_id}/{run_id}.failed" if outcome == FAILED else ""))
-        failed += outcome == FAILED
-    return 1 if failed else 0
+    catalog = DatabaseCatalog(settings)
+    print(f"transform: database {settings.dbname} on {settings.host}, bundles in {args.runs_dir}", flush=True)
+    if not args.every:
+        return 1 if _transform_pass(catalog, args.runs_dir, args.retry_failed, quiet=False) else 0
+
+    print(f"transform: checking every {args.every} s", flush=True)
+    retry_failed = args.retry_failed  # first lap only: a run that keeps failing must not be retried forever
+    while True:
+        try:
+            _transform_pass(catalog, args.runs_dir, retry_failed, quiet=True)
+        except Exception as error:  # noqa: BLE001 - e.g. the database restarting: try again next lap
+            print(f"transform: lap failed, {type(error).__name__}: {error}", flush=True)
+        retry_failed = False
+        time.sleep(args.every)
 
 
 def _serve(args) -> None:
@@ -172,6 +196,12 @@ def main(argv=None) -> int:
 
     p = sub.add_parser(
         "transform", parents=[after], help="turn finished benchmark runs' raw files into run bundles (database needed)"
+    )
+    p.add_argument(
+        "--every", type=int, metavar="SECONDS", help="repeat forever, this many seconds apart (default: once)"
+    )
+    p.add_argument(
+        "--retry-failed", action="store_true", help="try again runs that failed before (with --every: first lap only)"
     )
     p.set_defaults(func=_transform)
 
