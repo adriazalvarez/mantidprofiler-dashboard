@@ -87,6 +87,19 @@ def _reindex(args) -> None:
     print(f"rebuilt {len(rebuilt)} run(s)" + (": " + ", ".join(rebuilt) if rebuilt else ""))
 
 
+def _transform(args) -> int:
+    """For now only: log in to the benchmark database and say what is there."""
+    from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
+
+    settings = DatabaseSettings.from_env()
+    if settings is None:
+        print("transform needs the benchmark database: set DASHBOARD_DB_NAME (and _HOST, _USER, _PASSWORD)")
+        return 2
+    batches = DatabaseCatalog(settings).batches()
+    print(f"database {settings.dbname} on {settings.host}: {len(batches)} batches, {int(batches['n_runs'].sum())} runs")
+    return 0
+
+
 def _serve(args) -> None:
     from mantidprofiler_dashboard.app import create_app
     from mantidprofiler_dashboard.catalog_db import DatabaseSettings
@@ -148,6 +161,11 @@ def main(argv=None) -> int:
     )
     p.add_argument("--force", action="store_true", help="rebuild every run, not only outdated ones")
     p.set_defaults(func=_reindex)
+
+    p = sub.add_parser(
+        "transform", parents=[after], help="turn finished benchmark runs' raw files into run bundles (database needed)"
+    )
+    p.set_defaults(func=_transform)
 
     p = sub.add_parser("serve", parents=[after], help="start the dashboard")
     p.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0: every network)")
