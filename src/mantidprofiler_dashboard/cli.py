@@ -119,7 +119,9 @@ def main(argv=None) -> int:
     p.add_argument("--host", help="machine the run was recorded on")
     p.add_argument("--tag", action="append", default=[], help="tag for filtering (repeatable)")
     p.add_argument(
-        "--disk-unit", choices=["Gbps", "GBps"], default="Gbps", help="unit of the disk log (GBps if recorded --bytes)"
+        "--disk-unit",
+        choices=["Gbps", "GBps"],
+        help="unit of the disk log, GBps if recorded --bytes (default: run_meta.json, else Gbps)",
     )
     p.add_argument(
         "--nthreads",
