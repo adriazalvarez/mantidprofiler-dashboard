@@ -11,6 +11,7 @@ from mantidprofiler_dashboard.transform import (
     IMPORTED,
     SKIPPED_FAILED,
     failed_file,
+    pending_runs,
     transform_run,
 )
 
@@ -50,3 +51,16 @@ def test_retry_after_fixing_the_raw_files(tmp_path):
     assert transform_run(raw, profiles, BATCH, "3") == SKIPPED_FAILED
     assert transform_run(raw, profiles, BATCH, "3", retry_failed=True) == IMPORTED
     assert not failed_file(profiles, BATCH, "3").exists()
+
+
+def test_pending_leaves_out_done_and_failed_runs(tmp_path):
+    good, bad, profiles = raw_run(tmp_path / "good"), raw_run(tmp_path / "bad", "broken\n"), tmp_path / "profiles"
+    transform_run(good, profiles, BATCH, "1")  # done
+    transform_run(bad, profiles, BATCH, "2")  # failed
+    collected = [
+        {"batch_id": BATCH, "run_id": 1, "profiler_directory": str(good)},
+        {"batch_id": BATCH, "run_id": 2, "profiler_directory": str(bad)},
+        {"batch_id": BATCH, "run_id": 3, "profiler_directory": str(good)},
+    ]
+    pending = pending_runs(collected, profiles)
+    assert [(run["batch_id"], run["run_id"]) for run in pending] == [(BATCH, "3")]  # run_id as the folder name

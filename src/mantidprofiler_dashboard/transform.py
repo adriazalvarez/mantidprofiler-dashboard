@@ -26,6 +26,21 @@ def failed_file(profiles_dir: Path, batch_id: str, run_id: str) -> Path:
     return Path(profiles_dir) / batch_id / f"{run_id}{FAILED_SUFFIX}"
 
 
+def pending_runs(collected: list[dict], profiles_dir: Path) -> list[dict]:
+    """The collected runs (rows with batch_id, run_id, profiler_directory) still to import: not done,
+    and not failed before. """
+    profiles_dir = Path(profiles_dir)
+    pending = []
+    for row in collected:
+        batch_id, run_id = str(row["batch_id"]), str(row["run_id"])
+        if (profiles_dir / batch_id / run_id / META_FILE).exists():
+            continue
+        if failed_file(profiles_dir, batch_id, run_id).exists():
+            continue
+        pending.append({**row, "batch_id": batch_id, "run_id": run_id})
+    return pending
+
+
 def transform_run(
     raw_dir: Path, profiles_dir: Path, batch_id: str, run_id: str, retry_failed: bool = False
 ) -> str:

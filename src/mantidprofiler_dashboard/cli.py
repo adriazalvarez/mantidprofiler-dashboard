@@ -88,15 +88,19 @@ def _reindex(args) -> None:
 
 
 def _transform(args) -> int:
-    """For now only: log in to the benchmark database and say what is there."""
+    """For now only: list the runs it would import (collected in the database, not yet on disk)."""
     from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
+    from mantidprofiler_dashboard.transform import pending_runs
 
     settings = DatabaseSettings.from_env()
     if settings is None:
         print("transform needs the benchmark database: set DASHBOARD_DB_NAME (and _HOST, _USER, _PASSWORD)")
         return 2
-    batches = DatabaseCatalog(settings).batches()
-    print(f"database {settings.dbname} on {settings.host}: {len(batches)} batches, {int(batches['n_runs'].sum())} runs")
+    collected = DatabaseCatalog(settings).collected_runs().to_dict("records")
+    pending = pending_runs(collected, args.runs_dir)
+    print(f"database {settings.dbname} on {settings.host}: {len(collected)} runs collected, {len(pending)} to import")
+    for run in pending:
+        print(f"  would import {run['batch_id']}/{run['run_id']} from {run['profiler_directory']}")
     return 0
 
 
