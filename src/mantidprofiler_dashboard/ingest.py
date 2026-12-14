@@ -200,9 +200,15 @@ def _run_meta_disk_unit(extra: dict) -> str | None:
 
 def _named_run_dir(session_dir: Path, run_id: str) -> Path:
     """Create the run's folder with exactly this name: the dashboard joins it to the database's run_id.
-    Refuses an existing folder rather than renaming it, so a run is never imported twice."""
+    A folder with a meta.json is a finished import, and is refused rather than renamed, so a run is
+    never imported twice. A folder without one is what a failed or interrupted import left behind
+    (meta.json is written last), so it is removed and the import starts again."""
     run_dir = session_dir / _slug(run_id)
-    run_dir.mkdir()  # FileExistsError if the run was already imported
+    if (run_dir / bundle.META_FILE).exists():
+        raise FileExistsError(f"{run_dir} has already been imported")
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir()
     return run_dir
 
 

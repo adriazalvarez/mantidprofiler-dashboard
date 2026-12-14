@@ -40,3 +40,23 @@ def test_same_run_id_twice_is_refused(tmp_path):
     import_run(source, tmp_path / "profiles", session=BATCH, run_id="3")
     with pytest.raises(FileExistsError):
         import_run(source, tmp_path / "profiles", session=BATCH, run_id="3")
+
+
+def test_leftover_of_an_interrupted_import_is_replaced(tmp_path):
+    source = raw_run(tmp_path / "inbox" / BATCH / "3")
+    leftover = tmp_path / "profiles" / BATCH / "3"
+    leftover.mkdir(parents=True)
+    (leftover / "algorithms.parquet.tmp").write_text("half written")  # no meta.json: never finished
+    run_dir = import_run(source, tmp_path / "profiles", session=BATCH, run_id="3")
+    assert run_dir == leftover
+    assert read_meta(run_dir)["run_id"] == "3"
+    assert not (run_dir / "algorithms.parquet.tmp").exists()
+
+
+def test_failed_import_leaves_no_finished_run(tmp_path):
+    source = tmp_path / "inbox" / BATCH / "3"
+    source.mkdir(parents=True)
+    (source / "algotimeregister.out").write_text("not a timings file\n")
+    with pytest.raises(ValueError):
+        import_run(source, tmp_path / "profiles", session=BATCH, run_id="3")
+    assert not (tmp_path / "profiles" / BATCH / "3" / "meta.json").exists()
