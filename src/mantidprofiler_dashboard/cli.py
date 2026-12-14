@@ -18,6 +18,9 @@ def _import(args) -> int:
     from mantidprofiler_dashboard.ingest import import_run
     from mantidprofiler_dashboard.io.bundle import read_meta
 
+    if args.run_id is not None and len(args.sources) > 1:
+        print("--run-id names one run folder: give exactly one source")
+        return 2
     failed = 0
     for source in args.sources:
         try:
@@ -35,6 +38,7 @@ def _import(args) -> int:
                 disk_unit=args.disk_unit,
                 nthreads=args.nthreads,
                 copy_raw=args.copy_raw,
+                run_id=args.run_id,
             )
         except Exception as error:  # noqa: BLE001 - one bad run must not stop the others
             print(f"skipped {source}: {type(error).__name__}: {error}")
@@ -123,6 +127,11 @@ def main(argv=None) -> int:
         help="CPUs available to the run (default: run_meta.json, else MAX_THREAD from the timings header)",
     )
     p.add_argument("--copy-raw", action="store_true", help="keep a copy of the raw files in the bundle")
+    p.add_argument(
+        "--run-id",
+        help="name the run folder exactly this (the database's run_id); one source only; "
+        "refused if the folder already exists",
+    )
     p.set_defaults(func=_import)
 
     p = sub.add_parser("list", parents=[after], help="list imported runs")

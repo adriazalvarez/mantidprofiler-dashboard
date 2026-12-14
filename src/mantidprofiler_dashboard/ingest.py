@@ -186,6 +186,14 @@ def _new_run_dir(session_dir: Path, run_id: str) -> Path:
     return run_dir
 
 
+def _named_run_dir(session_dir: Path, run_id: str) -> Path:
+    """Create the run's folder with exactly this name: the dashboard joins it to the database's run_id.
+    Refuses an existing folder rather than renaming it, so a run is never imported twice."""
+    run_dir = session_dir / _slug(run_id)
+    run_dir.mkdir()  # FileExistsError if the run was already imported
+    return run_dir
+
+
 def import_run(
     source: Path,
     runs_dir: Path,
@@ -200,9 +208,11 @@ def import_run(
     disk_unit: str = "Gbps",
     nthreads: int | None = None,
     copy_raw: bool = False,
+    run_id: str | None = None,
 ) -> Path:
     """Import one run into a session (default: the batch folder it was recorded in) and return its
-    bundle folder."""
+    bundle folder. With ``run_id`` the folder gets exactly that name, as the transform needs
+    (``<batch_id>/<run_id>/``); without it, ``<start time>_<label>``."""
     timings_path, cpu_path, disk_path = resolve_sources(Path(source), cpu_path, disk_path)
     extra = {}
     run_meta_path = timings_path.parent / RUN_META_FILE
@@ -239,7 +249,10 @@ def import_run(
 
     start = datetime.fromtimestamp(t0, tz=timezone.utc)
     label = label or extra.get("label") or timings_path.parent.name or timings_path.stem
-    run_dir = _new_run_dir(session_dir, f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}")
+    if run_id is not None:
+        run_dir = _named_run_dir(session_dir, run_id)
+    else:
+        run_dir = _new_run_dir(session_dir, f"{start.strftime('%Y%m%dT%H%M%S')}_{_slug(label)}")
 
     meta = {
         "run_id": run_dir.name,
