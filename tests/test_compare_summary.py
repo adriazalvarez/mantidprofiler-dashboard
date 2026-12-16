@@ -5,7 +5,7 @@ import math
 import pandas as pd
 import pytest
 
-from mantidprofiler_dashboard.analysis.compare import summarise_repeats
+from mantidprofiler_dashboard.analysis.compare import mean_times, summarise_repeats
 
 COLUMNS = ["session", "runner_image", "script", "repeat_id", "handler_status", "elapsed_seconds", "duration_s"]
 
@@ -102,3 +102,27 @@ def test_no_time_at_all():
 
 def test_empty_catalog():
     assert summarise_repeats(catalog()).empty
+
+
+def test_mean_times_one_column_per_run_set_in_the_order_given():
+    summary = summarise_repeats(
+        catalog(
+            ("b1", "img", "a.py", 1, "SUCCESSFUL", 10.0, None),
+            ("b1", "img", "b.py", 1, "SUCCESSFUL", 20.0, None),
+            ("b2", "img", "a.py", 1, "SUCCESSFUL", 12.0, None),
+            ("b3", "img", "a.py", 1, "SUCCESSFUL", 99.0, None),  # not asked for
+        )
+    )
+    table = mean_times(summary, [("b2", "img"), ("b1", "img"), ("b9", "img")])
+    assert list(table.index) == ["a.py", "b.py"]
+    assert list(table.columns) == [0, 1, 2]
+    assert table.loc["a.py", 0] == pytest.approx(12.0)
+    assert table.loc["a.py", 1] == pytest.approx(10.0)
+    assert math.isnan(table.loc["b.py", 0])  # b2 has no b.py
+    assert table[2].isna().all()  # b9 has no runs
+
+
+def test_mean_times_of_nothing():
+    table = mean_times(summarise_repeats(catalog()), [("b1", "img")])
+    assert table.empty
+    assert list(table.columns) == [0]

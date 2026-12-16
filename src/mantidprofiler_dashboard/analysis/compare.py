@@ -13,6 +13,35 @@ import pandas as pd
 SUCCESSFUL = "SUCCESSFUL"  # handler_status of a run that finished
 
 SUMMARY_COLUMNS = ["session", "runner_image", "script", "mean_s", "spread", "n_ok", "n_failed", "time_source"]
+TIME_COLUMNS = ["session", "runner_image", "script", "time_s", "time_source"]
+
+
+def _runs(catalog: pd.DataFrame) -> pd.DataFrame:
+    """The catalog columns used here, with runs without a runner image under ``""``."""
+    status = catalog["handler_status"]
+    return pd.DataFrame(
+        {
+            "session": catalog["session"],
+            "runner_image": catalog["runner_image"].astype(object).where(catalog["runner_image"].notna(), ""),
+            "script": catalog["script"],
+            "elapsed_seconds": catalog["elapsed_seconds"].astype(float),
+            "duration_s": catalog["duration_s"].astype(float),
+            "finished": status.isna() | (status == SUCCESSFUL),  # no status: files only
+        }
+    )
+
+
+def _repeat_groups(catalog: pd.DataFrame):
+    """``(session, runner_image, script), runs, time_source, times`` for each script of each run set.
+
+    ``times`` are those of the successful repeats, all from ``time_source``: the first of ``elapsed_seconds``
+    and ``duration_s`` that any of them has (None when none has either).
+    """
+    for names, group in _runs(catalog).groupby(["session", "runner_image", "script"], sort=False):
+        finished = group[group["finished"]]
+        source = next((c for c in ("elapsed_seconds", "duration_s") if finished[c].notna().any()), None)
+        times = finished[source].dropna() if source else pd.Series(dtype=float)
+        yield names, group, source, times
 
 
 def summarise_repeats(catalog: pd.DataFrame) -> pd.DataFrame:
@@ -28,23 +57,8 @@ def summarise_repeats(catalog: pd.DataFrame) -> pd.DataFrame:
     """
     if catalog.empty:
         return pd.DataFrame(columns=SUMMARY_COLUMNS)
-    status = catalog["handler_status"]
-    runs = pd.DataFrame(
-        {
-            "session": catalog["session"],
-            "runner_image": catalog["runner_image"].astype(object).where(catalog["runner_image"].notna(), ""),
-            "script": catalog["script"],
-            "elapsed_seconds": catalog["elapsed_seconds"].astype(float),
-            "duration_s": catalog["duration_s"].astype(float),
-            "finished": status.isna() | (status == SUCCESSFUL),  # no status: files only
-        }
-    )
-
     rows = []
-    for (session, image, script), group in runs.groupby(["session", "runner_image", "script"], sort=False):
-        finished = group[group["finished"]]
-        source = next((c for c in ("elapsed_seconds", "duration_s") if finished[c].notna().any()), None)
-        times = finished[source].dropna() if source else pd.Series(dtype=float)
+    for (session, image, script), group, source, times in _repeat_groups(catalog):
         mean = times.mean() if len(times) else np.nan
         rows.append(
             {
@@ -59,3 +73,31 @@ def summarise_repeats(catalog: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows, columns=SUMMARY_COLUMNS)
+
+
+def script_times(catalog: pd.DataFrame, average: bool = True) -> pd.DataFrame:
+    """Times of the successful repeats, as in ``summarise_repeats``: with ``average``, one row per run set
+    and script holding their mean; without, one row per repeat. Scripts without a time are left out."""
+    if catalog.empty:
+        return pd.DataFrame(columns=TIME_COLUMNS)
+    if average:
+        summary = summarise_repeats(catalog)
+        return summary[summary["n_ok"] > 0].rename(columns={"mean_s": "time_s"})[TIME_COLUMNS].reset_index(drop=True)
+    rows = [
+        {"session": session, "runner_image": image, "script": script, "time_s": time, "time_source": source}
+        for (session, image, script), _, source, times in _repeat_groups(catalog)
+        for time in times
+    ]
+    return pd.DataFrame(rows, columns=TIME_COLUMNS)
+
+
+def mean_times(summary: pd.DataFrame, run_sets: list[tuple[str, str]]) -> pd.DataFrame:
+    """Mean times from ``summarise_repeats``: one row per script, sorted, and one column per run set,
+    numbered ``0, 1, ...`` in the order of ``run_sets`` ((session, runner_image) pairs). NaN where a run
+    set has no time for a script."""
+    column = {run_set: i for i, run_set in enumerate(run_sets)}
+    position = [column.get(pair) for pair in zip(summary["session"], summary["runner_image"])]
+    selected = summary.assign(column=position).dropna(subset=["column"])
+    table = selected.pivot(index="script", columns="column", values="mean_s")
+    table.columns = table.columns.astype(int)
+    return table.reindex(columns=range(len(run_sets))).sort_index()

@@ -34,6 +34,7 @@ def test_one_row_per_batch_and_image_newest_batch_first():
         "session": "new",
         "runner_image": IMAGE_A,
         "batch": "push · 3f2c9a4 · 2026-12-15",
+        "created_utc": "2026-12-15T10:00:00+00:00",
         "image": "mantid@7bf359f",
     }
 

@@ -118,17 +118,8 @@ body {
   border-bottom-color: var(--accent) !important;
 }
 
-.compare-page {
-  padding: var(--gap);
-}
-
-.run-sets-grid-box {
-  height: 360px;
-}
-
 /* "hidden" alone loses to the display rules above */
-.workspace[hidden],
-.compare-page[hidden] {
+.workspace[hidden] {
   display: none;
 }
 

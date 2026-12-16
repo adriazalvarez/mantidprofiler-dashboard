@@ -10,7 +10,7 @@ import dash_ag_grid as dag
 from dash import dcc, html
 
 from mantidprofiler_dashboard.figures import REGISTRY
-from mantidprofiler_dashboard.figures.registry import FigureSpec, Param
+from mantidprofiler_dashboard.figures.registry import FigureSpec, Param, message_figure
 
 
 def _fmt(spec: str) -> dict:
@@ -357,16 +357,78 @@ def run_sets_panel() -> html.Section:
     return panel(
         "Batches",
         html.P(id="compare-problem", className="catalog-problem"),
-        html.Div(grid, className="run-sets-grid-box"),
+        html.Div(grid, className="runs-grid-box"),
         actions=[html.Span(id="run-set-count", className="muted")],
+        class_name="runs-panel",
+    )
+
+
+COMPARE_FIGURES = {"overall": "Overall change"}
+
+
+def compare_figure_panel() -> html.Section:
+    """Figures of the selected run sets against the baseline one."""
+    tabs = dcc.Tabs(
+        id="compare-tabs",
+        value=next(iter(COMPARE_FIGURES)),
+        className="figure-tabs",
+        children=[
+            dcc.Tab(label=title, value=name, className="figure-tab", selected_className="figure-tab--selected")
+            for name, title in COMPARE_FIGURES.items()
+        ],
+    )
+    baseline = field(
+        "Baseline",
+        dcc.Dropdown(
+            id="compare-baseline",
+            clearable=False,
+            placeholder="select batches in the table",
+            className="control-select control-select--wide",
+        ),
+    )
+    average = dcc.Checklist(
+        id="average-repeats",
+        options=[
+            {
+                "label": html.Span(
+                    "Average repeats",
+                    title="Ticked: each script's repeats in a batch count as their mean. "
+                    "Unticked: each repeat counts on its own.",
+                ),
+                "value": "on",
+            }
+        ],
+        value=["on"],
+        inline=True,
+        className="field field-check",
+    )
+    return html.Section(
+        [
+            tabs,
+            toolbar(baseline, average),
+            dcc.Loading(
+                dcc.Graph(
+                    id="compare-figure",
+                    className="figure",
+                    figure=message_figure("Select batches to compare"),
+                    config={"displaylogo": False},
+                ),
+                type="dot",
+                color="var(--accent)",
+            ),
+        ],
+        className="panel figure-panel",
     )
 
 
 def compare_page() -> html.Div:
     return html.Div(
-        run_sets_panel(),
+        [
+            html.Aside(run_sets_panel(), className="side-column"),
+            html.Main(compare_figure_panel(), className="main-column"),
+        ],
         id="compare-page",
-        className="compare-page",
+        className="workspace",
         hidden=True,
     )
 

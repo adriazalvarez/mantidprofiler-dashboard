@@ -50,6 +50,7 @@ def run_set_rows(sessions: list[dict], catalog: pd.DataFrame) -> list[dict]:
         s["session_id"]: " · ".join(filter(None, (s["label"], (s.get("created_utc") or "")[:10]))) for s in sessions
     }
     newest_first = {s["session_id"]: i for i, s in enumerate(sessions)}
+    created = {s["session_id"]: s.get("created_utc") for s in sessions}
     images = catalog["runner_image"].astype(object).where(catalog["runner_image"].notna(), "")
     pairs = pd.DataFrame({"session": catalog["session"], "runner_image": images}).drop_duplicates()
     pairs = pairs[pairs["session"].isin(newest_first)]
@@ -60,10 +61,20 @@ def run_set_rows(sessions: list[dict], catalog: pd.DataFrame) -> list[dict]:
             "session": session,
             "runner_image": image,
             "batch": names[session],
+            "created_utc": created[session],
             "image": short_image(image) or "image not recorded",
         }
         for session, image in pairs.itertuples(index=False)
     ]
+
+
+def baseline_options(selected: list[dict], current: str | None) -> tuple[list[dict], str | None]:
+    """The baseline choices, the selected run sets oldest batch first, and the choice: ``current`` while
+    it is still selected, else the oldest."""
+    rows = sorted(selected, key=lambda row: row.get("created_utc") or "")
+    options = [{"label": f"{row['batch']} · {row['image']}", "value": row["key"]} for row in rows]
+    keys = [option["value"] for option in options]
+    return options, current if current in keys else next(iter(keys), None)
 
 
 def catalog_problem(store: RunStore, error: Exception) -> str:
@@ -139,6 +150,15 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
     @app.callback(Output("run-set-count", "children"), Input("run-sets-grid", "selectedRows"))
     def count_run_sets(selected):
         return f"{len(selected or [])} selected"
+
+    @app.callback(
+        Output("compare-baseline", "options"),
+        Output("compare-baseline", "value"),
+        Input("run-sets-grid", "selectedRows"),
+        State("compare-baseline", "value"),
+    )
+    def choose_baseline(selected, current):
+        return baseline_options(selected or [], current)
 
     @app.callback(
         Output("session", "options"),
