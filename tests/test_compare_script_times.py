@@ -24,25 +24,25 @@ def test_averaged_one_row_per_run_set_and_script():
     times = script_times(catalog(*RUNS), average=True)
     assert list(times.columns) == TIME_COLUMNS
     assert list(zip(times["session"], times["script"])) == [("b1", "a.py"), ("b2", "a.py")]  # b.py has no time
-    assert list(times["time_s"]) == pytest.approx([12.0, 8.0])
+    assert list(times["time_s"]) == pytest.approx([17.0, 12.0])  # the profile durations
 
 
 def test_not_averaged_one_row_per_successful_repeat():
     times = script_times(catalog(*RUNS), average=False)
     assert list(times.columns) == TIME_COLUMNS
-    assert list(zip(times["session"], times["time_s"])) == [("b1", 10.0), ("b1", 14.0), ("b2", 8.0)]
-    assert set(times["time_source"]) == {"elapsed_seconds"}
+    assert list(zip(times["session"], times["time_s"])) == [("b1", 15.0), ("b1", 19.0), ("b2", 12.0)]
+    assert set(times["time_source"]) == {"duration_s"}
 
 
 def test_repeats_use_one_source_per_script():
     times = script_times(
         catalog(
             ("b1", "img", "a.py", 1, None, 10.0, 15.0),
-            ("b1", "img", "a.py", 2, None, None, 19.0),  # elapsed_seconds missing: left out, not mixed in
+            ("b1", "img", "a.py", 2, None, 12.0, None),  # no profile: left out, not mixed in
         ),
         average=False,
     )
-    assert list(times["time_s"]) == [10.0]
+    assert list(times["time_s"]) == [15.0]
 
 
 @pytest.mark.parametrize("average", [True, False])

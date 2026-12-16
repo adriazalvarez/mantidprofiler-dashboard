@@ -363,7 +363,29 @@ def run_sets_panel() -> html.Section:
     )
 
 
-COMPARE_FIGURES = {"overall": "Overall change"}
+# tab id: (title, description)
+COMPARE_FIGURES = {
+    "overall": (
+        "Overall change",
+        "Time saved against the baseline: each script (top), and the geometric mean over the scripts each run "
+        "set shares with the baseline (bottom). Faster is up.",
+    ),
+    "seconds": (
+        "Time in seconds",
+        "The time of each script in each run set, stacked: the height is the total. Only the scripts each "
+        "run set shares with the baseline; each script counts by the mean of its repeats.",
+    ),
+    "totals": (
+        "CPU work and total time",
+        "Summed time and CPU work of the scripts each run set shares with the baseline, against the baseline's "
+        "sums; more is up, and long scripts weigh more. Each script counts by the mean of its repeats.",
+    ),
+    "health": (
+        "Repeat health",
+        "The spread of each script's repeats, (max - min) / mean. Above 10% the repeats disagree: the runner "
+        "may have had a problem. A cross: some repeats failed.",
+    ),
+}
 
 
 def compare_figure_panel() -> html.Section:
@@ -374,7 +396,7 @@ def compare_figure_panel() -> html.Section:
         className="figure-tabs",
         children=[
             dcc.Tab(label=title, value=name, className="figure-tab", selected_className="figure-tab--selected")
-            for name, title in COMPARE_FIGURES.items()
+            for name, (title, _) in COMPARE_FIGURES.items()
         ],
     )
     baseline = field(
@@ -405,6 +427,7 @@ def compare_figure_panel() -> html.Section:
     return html.Section(
         [
             tabs,
+            html.P(id="compare-description", className="figure-description"),
             toolbar(baseline, average),
             dcc.Loading(
                 dcc.Graph(
@@ -426,6 +449,7 @@ def compare_page() -> html.Div:
         [
             html.Aside(run_sets_panel(), className="side-column"),
             html.Main(compare_figure_panel(), className="main-column"),
+            dcc.Store(id="run-set-order", data=[]),  # the selected rows, in the order they were selected
         ],
         id="compare-page",
         className="workspace",

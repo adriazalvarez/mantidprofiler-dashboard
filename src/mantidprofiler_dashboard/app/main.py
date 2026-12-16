@@ -12,9 +12,22 @@ from typing import Any
 import pandas as pd
 from dash import ALL, Dash, Input, Output, State, html, no_update
 
-from mantidprofiler_dashboard.app.layout import build_layout, controls_for, run_details
+from mantidprofiler_dashboard.analysis.compare import (
+    overall_change,
+    ratios_to_baseline,
+    script_times,
+    summarise_repeats,
+    totals,
+)
+from mantidprofiler_dashboard.app.layout import COMPARE_FIGURES, build_layout, controls_for, run_details
 from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
 from mantidprofiler_dashboard.figures import REGISTRY
+from mantidprofiler_dashboard.figures.compare import (
+    overall_change_figure,
+    repeat_health_figure,
+    seconds_figure,
+    totals_figure,
+)
 from mantidprofiler_dashboard.figures.registry import message_figure
 from mantidprofiler_dashboard.store import NO_WINDOW, RunStore, Selection, Window, short_image
 
@@ -68,13 +81,32 @@ def run_set_rows(sessions: list[dict], catalog: pd.DataFrame) -> list[dict]:
     ]
 
 
+def compare_label(row: dict) -> str:
+    """A run set's name under its column of the compare figures: the image, then the batch, a part a line."""
+    return "<br>".join([f"<b>{row['image']}</b>", *row["batch"].split(" · ")])
+
+
+def oldest_first(rows: list[dict]) -> list[dict]:
+    """Rows of the compare page's table, oldest batch first; a batch's images keep their order."""
+    return sorted(rows, key=lambda row: row.get("created_utc") or "")
+
+
+def selection_order(previous: list[dict], selected: list[dict]) -> list[dict]:
+    """The selected rows in the order they were selected: rows still selected keep their place in
+    ``previous``, and newly selected ones follow in the order of ``selected``."""
+    keys = {row["key"] for row in selected}
+    kept = [row for row in previous if row["key"] in keys]
+    known = {row["key"] for row in kept}
+    return kept + [row for row in selected if row["key"] not in known]
+
+
 def baseline_options(selected: list[dict], current: str | None) -> tuple[list[dict], str | None]:
-    """The baseline choices, the selected run sets oldest batch first, and the choice: ``current`` while
-    it is still selected, else the oldest."""
-    rows = sorted(selected, key=lambda row: row.get("created_utc") or "")
-    options = [{"label": f"{row['batch']} · {row['image']}", "value": row["key"]} for row in rows]
+    """The baseline choices, the selected run sets in the order given, and the choice: ``current`` while
+    it is still selected, else the oldest batch."""
+    options = [{"label": f"{row['batch']} · {row['image']}", "value": row["key"]} for row in selected]
     keys = [option["value"] for option in options]
-    return options, current if current in keys else next(iter(keys), None)
+    oldest = next((row["key"] for row in oldest_first(selected)), None)
+    return options, current if current in keys else oldest
 
 
 def catalog_problem(store: RunStore, error: Exception) -> str:
@@ -152,13 +184,52 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
         return f"{len(selected or [])} selected"
 
     @app.callback(
+        Output("run-set-order", "data"),
+        Input("run-sets-grid", "selectedRows"),
+        State("run-set-order", "data"),
+    )
+    def order_run_sets(selected, previous):
+        return selection_order(previous or [], selected or [])
+
+    @app.callback(
         Output("compare-baseline", "options"),
         Output("compare-baseline", "value"),
-        Input("run-sets-grid", "selectedRows"),
+        Input("run-set-order", "data"),
         State("compare-baseline", "value"),
     )
     def choose_baseline(selected, current):
         return baseline_options(selected or [], current)
+
+    @app.callback(
+        Output("compare-figure", "figure"),
+        Input("run-set-order", "data"),
+        Input("compare-baseline", "value"),
+        Input("average-repeats", "value"),
+        Input("compare-tabs", "value"),
+    )
+    def show_comparison(selected, baseline, average, tab):
+        rows = selected or []
+        keys = [row["key"] for row in rows]
+        if baseline not in keys:  # nothing selected, or the baseline is about to change
+            return message_figure("Select batches to compare")
+        run_sets = [(row["session"], row["runner_image"]) for row in rows]
+        base = run_sets[keys.index(baseline)]
+        labels = [compare_label(row) for row in rows]
+        position = keys.index(baseline)
+        catalog = store.catalog()
+        if tab == "seconds":
+            times = ratios_to_baseline(script_times(catalog, average=True), base)
+            return seconds_figure(times, run_sets, labels, position)
+        if tab == "totals":
+            return totals_figure(totals(catalog, run_sets, base), labels, position)
+        if tab == "health":
+            return repeat_health_figure(summarise_repeats(catalog), run_sets, labels, position)
+        ratios = ratios_to_baseline(script_times(catalog, average=bool(average)), base)
+        return overall_change_figure(ratios, overall_change(ratios, run_sets), labels, position)
+
+    @app.callback(Output("compare-description", "children"), Input("compare-tabs", "value"))
+    def describe_comparison(tab):
+        return COMPARE_FIGURES[tab][1]
 
     @app.callback(
         Output("session", "options"),

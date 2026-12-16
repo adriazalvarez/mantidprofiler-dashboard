@@ -35,6 +35,7 @@ CATALOG_COLUMNS = [
     "n_records",
     "n_algorithms",
     "fill_factor",
+    "cpu_core_s",  # CPU work of the run, core-seconds (profiled runs)
     "host",
     "mantid_version",
     "has_cpu",

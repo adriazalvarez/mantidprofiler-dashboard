@@ -1,8 +1,8 @@
 """Comparison of run sets: the runs of one batch on one runner image.
 
-A run's time is its benchmark's ``elapsed_seconds`` (database): the time of the benchmark function only.
-A script's repeats fall back to their profiles' ``duration_s`` (profiler start to end, so including start-up)
-only when none of them has ``elapsed_seconds``. The two are never averaged together.
+A run's time is its profile's ``duration_s``: profiler start to end, so including start-up, the same span
+as its CPU work. A script's repeats fall back to their benchmark's ``elapsed_seconds`` (database: the time
+of the benchmark function only) when none of them has a profile. The two are never averaged together.
 """
 
 from __future__ import annotations
@@ -34,12 +34,12 @@ def _runs(catalog: pd.DataFrame) -> pd.DataFrame:
 def _repeat_groups(catalog: pd.DataFrame):
     """``(session, runner_image, script), runs, time_source, times`` for each script of each run set.
 
-    ``times`` are those of the successful repeats, all from ``time_source``: the first of ``elapsed_seconds``
-    and ``duration_s`` that any of them has (None when none has either).
+    ``times`` are those of the successful repeats, all from ``time_source``: the first of ``duration_s``
+    and ``elapsed_seconds`` that any of them has (None when none has either).
     """
     for names, group in _runs(catalog).groupby(["session", "runner_image", "script"], sort=False):
         finished = group[group["finished"]]
-        source = next((c for c in ("elapsed_seconds", "duration_s") if finished[c].notna().any()), None)
+        source = next((c for c in ("duration_s", "elapsed_seconds") if finished[c].notna().any()), None)
         times = finished[source].dropna() if source else pd.Series(dtype=float)
         yield names, group, source, times
 
@@ -51,7 +51,7 @@ def summarise_repeats(catalog: pd.DataFrame) -> pd.DataFrame:
     - ``spread``: (max - min) / mean of those times; NaN with fewer than two.
     - ``n_ok``, ``n_failed``: successful repeats, and the others (not successful, or without a time
       from ``time_source``).
-    - ``time_source``: ``elapsed_seconds``, ``duration_s``, or None when no repeat has a time.
+    - ``time_source``: ``duration_s``, ``elapsed_seconds``, or None when no repeat has a time.
 
     Runs without a runner image are grouped under ``""``.
     """
@@ -91,13 +91,98 @@ def script_times(catalog: pd.DataFrame, average: bool = True) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=TIME_COLUMNS)
 
 
-def mean_times(summary: pd.DataFrame, run_sets: list[tuple[str, str]]) -> pd.DataFrame:
-    """Mean times from ``summarise_repeats``: one row per script, sorted, and one column per run set,
-    numbered ``0, 1, ...`` in the order of ``run_sets`` ((session, runner_image) pairs). NaN where a run
-    set has no time for a script."""
-    column = {run_set: i for i, run_set in enumerate(run_sets)}
-    position = [column.get(pair) for pair in zip(summary["session"], summary["runner_image"])]
-    selected = summary.assign(column=position).dropna(subset=["column"])
-    table = selected.pivot(index="script", columns="column", values="mean_s")
-    table.columns = table.columns.astype(int)
-    return table.reindex(columns=range(len(run_sets))).sort_index()
+RATIO_COLUMNS = [*TIME_COLUMNS, "ratio"]
+CHANGE_COLUMNS = ["session", "runner_image", "change", "n_scripts", "n_values"]
+
+
+def ratios_to_baseline(times: pd.DataFrame, baseline: tuple[str, str]) -> pd.DataFrame:
+    """``times`` (from ``script_times``) with ``ratio``: each time over the mean time of the same script in the
+    ``baseline`` run set ((session, runner_image)). Kept only for scripts the baseline has a time for, from
+    the same ``time_source``."""
+    session, image = baseline
+    base = times[(times["session"] == session) & (times["runner_image"] == image)]
+    reference = base.groupby(["script", "time_source"])["time_s"].mean()
+    keys = pd.MultiIndex.from_frame(times[["script", "time_source"]])
+    ratios = times.assign(ratio=times["time_s"].to_numpy() / reference.reindex(keys).to_numpy())
+    return ratios.dropna(subset=["ratio"]).reset_index(drop=True)[RATIO_COLUMNS]
+
+
+def overall_change(ratios: pd.DataFrame, run_sets: list[tuple[str, str]]) -> pd.DataFrame:
+    """One row per run set, in the order of ``run_sets``: ``change``, the geometric mean of its ratios minus 1
+    (-0.1: 10% faster than the baseline; NaN without ratios), ``n_scripts`` with a ratio and ``n_values``,
+    the ratios used."""
+    rows = []
+    for session, image in run_sets:
+        own = ratios[(ratios["session"] == session) & (ratios["runner_image"] == image)]
+        change = float(np.exp(np.log(own["ratio"]).mean()) - 1) if len(own) else np.nan
+        rows.append(
+            {
+                "session": session,
+                "runner_image": image,
+                "change": change,
+                "n_scripts": own["script"].nunique(),
+                "n_values": len(own),
+            }
+        )
+    return pd.DataFrame(rows, columns=CHANGE_COLUMNS)
+
+
+TOTAL_COLUMNS = [
+    "session",
+    "runner_image",
+    "n_time_scripts",
+    "time_s",
+    "baseline_time_s",
+    "n_cpu_scripts",
+    "cpu_core_s",
+    "baseline_cpu_core_s",
+]
+
+
+def _of(values: pd.DataFrame, session: str, image: str) -> pd.DataFrame:
+    """The rows of one run set, indexed by script."""
+    return values[(values["session"] == session) & (values["runner_image"] == image)].set_index("script")
+
+
+def totals(catalog: pd.DataFrame, run_sets: list[tuple[str, str]], baseline: tuple[str, str]) -> pd.DataFrame:
+    """One row per run set, in the order of ``run_sets``: the sums of its scripts' times (``time_s``) and CPU
+    work (``cpu_core_s``, core-seconds), each script counted once, by the mean of its successful repeats,
+    and the baseline's sums over the same scripts.
+
+    Times are summed over the scripts both have a time for from the same source, CPU work over the scripts
+    both have a profile for.
+    """
+    summary = summarise_repeats(catalog)
+    timed = summary[summary["n_ok"] > 0]
+    runs = _runs(catalog).assign(cpu_core_s=catalog["cpu_core_s"].astype(float)) if not catalog.empty else None
+    cpu = (
+        runs[runs["finished"]]
+        .groupby(["session", "runner_image", "script"])["cpu_core_s"]
+        .mean()
+        .dropna()
+        .reset_index()
+        if runs is not None
+        else pd.DataFrame(columns=["session", "runner_image", "script", "cpu_core_s"])
+    )
+    base_time, base_cpu = _of(timed, *baseline), _of(cpu, *baseline)
+    rows = []
+    for session, image in run_sets:
+        own_time, own_cpu = _of(timed, session, image), _of(cpu, session, image)
+        common = own_time.index.intersection(base_time.index)
+        common = common[
+            own_time.loc[common, "time_source"].to_numpy() == base_time.loc[common, "time_source"].to_numpy()
+        ]
+        common_cpu = own_cpu.index.intersection(base_cpu.index)
+        rows.append(
+            {
+                "session": session,
+                "runner_image": image,
+                "n_time_scripts": len(common),
+                "time_s": own_time.loc[common, "mean_s"].sum(),
+                "baseline_time_s": base_time.loc[common, "mean_s"].sum(),
+                "n_cpu_scripts": len(common_cpu),
+                "cpu_core_s": own_cpu.loc[common_cpu, "cpu_core_s"].sum(),
+                "baseline_cpu_core_s": base_cpu.loc[common_cpu, "cpu_core_s"].sum(),
+            }
+        )
+    return pd.DataFrame(rows, columns=TOTAL_COLUMNS)
