@@ -439,6 +439,12 @@ def compare_figure_panel() -> html.Section:
                 type="dot",
                 color="var(--accent)",
             ),
+            html.Div(
+                [html.H3("Warnings", id="compare-warnings-title"), html.Ul(id="compare-warnings")],
+                id="compare-warnings-box",
+                className="compare-warnings",
+                hidden=True,
+            ),
         ],
         className="panel figure-panel",
     )

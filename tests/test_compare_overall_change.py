@@ -12,7 +12,8 @@ NEW = ("b2", "img")
 
 
 def times(*rows):
-    return pd.DataFrame(rows, columns=TIME_COLUMNS)
+    """(session, image, script, time_s, time_source) rows; fastest and slowest repeat both time_s."""
+    return pd.DataFrame([(*row[:4], row[3], row[3], row[4]) for row in rows], columns=TIME_COLUMNS)
 
 
 TIMES = times(
@@ -63,3 +64,18 @@ def test_overall_change_without_ratios():
     change = overall_change(ratios_to_baseline(TIMES, BASE), [("b3", "img")])
     assert math.isnan(change["change"].iloc[0])
     assert change["n_values"].iloc[0] == 0
+
+
+def test_fastest_and_slowest_repeats_as_ratios():
+    ratios = ratios_to_baseline(
+        pd.DataFrame(
+            [
+                ("b1", "img", "a.py", 10.0, 9.0, 11.0, "duration_s"),
+                ("b2", "img", "a.py", 12.0, 11.0, 14.0, "duration_s"),
+            ],
+            columns=TIME_COLUMNS,
+        ),
+        BASE,
+    )
+    new = ratios[ratios["session"] == "b2"].iloc[0]
+    assert (new["ratio"], new["ratio_min"], new["ratio_max"]) == pytest.approx((1.2, 1.1, 1.4))

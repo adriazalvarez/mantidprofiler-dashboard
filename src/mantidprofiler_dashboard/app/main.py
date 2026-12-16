@@ -6,6 +6,7 @@ The page structure is in ``layout.py`` and its look in ``assets/style.css``.
 from __future__ import annotations
 
 import logging
+import string
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ import pandas as pd
 from dash import ALL, Dash, Input, Output, State, html, no_update
 
 from mantidprofiler_dashboard.analysis.compare import (
+    comparison_warnings,
     overall_change,
     ratios_to_baseline,
     script_times,
@@ -25,6 +27,7 @@ from mantidprofiler_dashboard.figures import REGISTRY
 from mantidprofiler_dashboard.figures.compare import (
     overall_change_figure,
     repeat_health_figure,
+    script_names,
     seconds_figure,
     totals_figure,
 )
@@ -84,6 +87,95 @@ def run_set_rows(sessions: list[dict], catalog: pd.DataFrame) -> list[dict]:
 def compare_label(row: dict) -> str:
     """A run set's name under its column of the compare figures: the image, then the batch, a part a line."""
     return "<br>".join([f"<b>{row['image']}</b>", *row["batch"].split(" · ")])
+
+
+# per kind of warning (``comparison_warnings``): its name, and its text, given the run set, the items and,
+# for "machine", the baseline's machines
+WARNINGS = {
+    "machine": (
+        "DifferentMachines",
+        "{run_set} ran on {items}, while the baseline ran on {baseline}. Its times may not compare.",
+    ),
+    "few repeats": (
+        "TooFewRepeats",
+        "{run_set} has fewer than 2 successful repeats of {items}, so the repeat spread is unknown.",
+    ),
+    "missing": (
+        "MissingScripts",
+        "{run_set} has no successful run of {items} that the baseline has. {they} left out of its comparison.",
+    ),
+    "not in baseline": (
+        "ScriptsNotInBaseline",
+        "{run_set} has {items} that the baseline lacks. {they} left out of its comparison.",
+    ),
+    "different clock": (
+        "DifferentClocks",
+        "{run_set} timed {items} with another clock than the baseline, as it was profiled on one side only. "
+        "{they} left out of its comparison.",
+    ),
+}
+WARNING_LIST_MAX = 5  # names listed in a warning before "and N more"
+
+
+Segments = list[tuple[str, bool]]  # a sentence in pieces, each plain or bold
+
+
+def _bold_list(names: list[str]) -> Segments:
+    """Names separated by commas, each bold."""
+    parts: Segments = []
+    for i, name in enumerate(names):
+        parts += [(", ", False)] if i else []
+        parts.append((name, True))
+    return parts
+
+
+def listed_scripts(names: list[str]) -> Segments:
+    """Scripts in a sentence: the name of one, else the count and up to ``WARNING_LIST_MAX`` names; names bold."""
+    if len(names) == 1:
+        return [(names[0], True)]
+    more = f" and {len(names) - WARNING_LIST_MAX} more" if len(names) > WARNING_LIST_MAX else ""
+    return [(f"{len(names)} scripts (", False), *_bold_list(names[:WARNING_LIST_MAX]), (f"{more})", False)]
+
+
+def _sentence(template: str, **values: str | Segments) -> Segments:
+    """``template`` with its fields filled from ``values`` (plain text, or segments), as segments; neighbours
+    of the same weight joined."""
+    parts: Segments = []
+    for literal, field, _, _ in string.Formatter().parse(template):
+        parts += [(literal, False)] if literal else []
+        if field:
+            value = values[field]
+            parts += [(value, False)] if isinstance(value, str) else value
+    joined: Segments = []
+    for text, bold in parts:
+        if joined and joined[-1][1] == bold:
+            joined[-1] = (joined[-1][0] + text, bold)
+        else:
+            joined.append((text, bold))
+    return joined
+
+
+def warning_lines(warnings: list[dict], labels: dict[tuple[str, str], str]) -> list[tuple[str, Segments]]:
+    """A name and a sentence per warning (``comparison_warnings``), the run set named by ``labels``. The run
+    set, the scripts (named as in the figures' legends) and the machines are bold."""
+    scripts = sorted({item for w in warnings if w["kind"] != "machine" for item in w["items"]})
+    names = script_names(scripts)
+    lines = []
+    for warning in warnings:
+        name, template = WARNINGS[warning["kind"]]
+        if warning["kind"] == "machine":
+            items = _bold_list(warning["items"])
+        else:
+            items = listed_scripts([names[s] for s in warning["items"]])
+        sentence = _sentence(
+            template,
+            run_set=[(labels[warning["run_set"]], True)],
+            items=items,
+            baseline=_bold_list(warning.get("baseline_items", [])),
+            they="It is" if len(warning["items"]) == 1 else "They are",
+        )
+        lines.append((name, sentence))
+    return lines
 
 
 def oldest_first(rows: list[dict]) -> list[dict]:
@@ -226,6 +318,28 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
             return repeat_health_figure(summarise_repeats(catalog), run_sets, labels, position)
         ratios = ratios_to_baseline(script_times(catalog, average=bool(average)), base)
         return overall_change_figure(ratios, overall_change(ratios, run_sets), labels, position)
+
+    @app.callback(
+        Output("compare-warnings", "children"),
+        Output("compare-warnings-title", "children"),
+        Output("compare-warnings-box", "hidden"),
+        Input("run-set-order", "data"),
+        Input("compare-baseline", "value"),
+    )
+    def warn_comparison(selected, baseline):
+        rows = selected or []
+        keys = [row["key"] for row in rows]
+        if baseline not in keys:
+            return [], "Warnings", True
+        run_sets = [(row["session"], row["runner_image"]) for row in rows]
+        warnings = comparison_warnings(store.catalog(), run_sets, run_sets[keys.index(baseline)])
+        labels = {pair: f"{row['image']} · {row['batch']}" for pair, row in zip(run_sets, rows)}
+        lines = warning_lines(warnings, labels)
+        items = [
+            html.Li([html.Code(name, className="warning-name"), ": ", *[html.B(s) if b else s for s, b in sentence]])
+            for name, sentence in lines
+        ]
+        return items, f"Warnings ({len(lines)})", not lines
 
     @app.callback(Output("compare-description", "children"), Input("compare-tabs", "value"))
     def describe_comparison(tab):

@@ -25,6 +25,8 @@ def test_averaged_one_row_per_run_set_and_script():
     assert list(times.columns) == TIME_COLUMNS
     assert list(zip(times["session"], times["script"])) == [("b1", "a.py"), ("b2", "a.py")]  # b.py has no time
     assert list(times["time_s"]) == pytest.approx([17.0, 12.0])  # the profile durations
+    assert list(times["min_s"]) == pytest.approx([15.0, 12.0])  # the fastest and slowest repeat
+    assert list(times["max_s"]) == pytest.approx([19.0, 12.0])
 
 
 def test_not_averaged_one_row_per_successful_repeat():

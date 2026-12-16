@@ -11,6 +11,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from mantidprofiler_dashboard.analysis.compare import REPEATS_DISAGREE
 from mantidprofiler_dashboard.figures.theme import MUTED, TEMPLATE
 
 # one colour per script, in this order; a validated categorical palette (colour-blind safe on white)
@@ -22,7 +23,6 @@ FASTER, UNCHANGED, SLOWER = "#006837", "#f3ebc0", "#d73027"
 CHANGE_COLORS = [[0.0, SLOWER], [0.5, UNCHANGED], [1.0, FASTER]]  # time saved, from -CHANGE_SCALE to +CHANGE_SCALE
 CHANGE_SCALE = 10.0  # percent
 MEASURE_COLORS = {"Total time": "#257de0", "CPU work": "#6a4ce2"}
-REPEATS_DISAGREE = 0.10  # a repeat spread above this suggests a problem on the runner
 
 
 def describe(change: float, more: str = "slower", less: str = "faster") -> str:
@@ -63,8 +63,9 @@ def _script_colors(scripts: list[str]) -> dict[str, str]:
     return dict(zip(ordered, SCRIPT_COLORS))
 
 
-def _script_points(fig: go.Figure, values: pd.DataFrame, y: str, text, symbol=None, **where) -> None:
-    """One trace of points per script of ``values`` (with ``column``), at its script's colour and offset."""
+def _script_points(fig: go.Figure, values: pd.DataFrame, y: str, text, symbol=None, error=None, **where) -> None:
+    """One trace of points per script of ``values`` (with ``column``), at its script's colour and offset.
+    ``error``: the columns of ``values`` holding each point's error bar above and below it, if any."""
     scripts = sorted(values["script"].unique())
     colors = _script_colors(scripts)
     colored = len(scripts) <= len(SCRIPT_COLORS)
@@ -72,10 +73,22 @@ def _script_points(fig: go.Figure, values: pd.DataFrame, y: str, text, symbol=No
     offsets = np.linspace(-SLOT_WIDTH / 2, SLOT_WIDTH / 2, len(scripts)) if len(scripts) > 1 else [0.0]
     for i, script in enumerate(scripts):
         own = values[values["script"] == script]
+        bars = None
+        if error and (own[list(error)] > 0).to_numpy().any():
+            bars = {
+                "type": "data",
+                "symmetric": False,
+                "array": own[error[0]],
+                "arrayminus": own[error[1]],
+                "color": colors[script],
+                "thickness": 1.5,
+                "width": 3,
+            }
         fig.add_trace(
             go.Scatter(
                 x=own["column"] + offsets[i],
                 y=own[y],
+                error_y=bars,
                 mode="markers",
                 name=names[script],
                 legendgroup=script,
@@ -117,20 +130,24 @@ def _finish(fig: go.Figure, labels: list[str], baseline: int, height: int) -> go
 def overall_change_figure(ratios: pd.DataFrame, change: pd.DataFrame, labels: list[str], baseline: int) -> go.Figure:
     """Time saved against the baseline (``saved``), so faster is up, in two panels:
 
-    - Top: one point per ratio (``ratios``), coloured by script.
+    - Top: one point per ratio (``ratios``), coloured by script, with a bar from its slowest to its fastest
+      repeat when they differ.
     - Bottom: one bar per row of ``change`` (``overall_change``), coloured from red (slower) to green (faster).
     """
     run_sets = list(zip(change["session"], change["runner_image"]))
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.06)
-    points = _in_columns(ratios, run_sets).assign(saved=lambda r: saved(r["ratio"] - 1))
-    _script_points(
-        fig,
-        points,
-        "saved",
-        lambda r: f"{r.script}<br>{labels[r.column]}<br>{r.time_s:.2f} s ({r.time_source}): {describe(r.ratio - 1)}",
-        row=1,
-        col=1,
+    points = _in_columns(ratios, run_sets).assign(
+        saved=lambda r: saved(r["ratio"] - 1),
+        above=lambda r: saved(r["ratio_min"] - 1) - r["saved"],  # up to the fastest repeat
+        below=lambda r: r["saved"] - saved(r["ratio_max"] - 1),  # down to the slowest repeat
     )
+
+    def text(r) -> str:
+        repeats = f", repeats {r.min_s:.2f}-{r.max_s:.2f} s" if r.max_s > r.min_s else ""
+        time = f"{r.time_s:.2f} s ({r.time_source}){repeats}"
+        return f"{r.script}<br>{labels[r.column]}<br>{time}: {describe(r.ratio - 1)}"
+
+    _script_points(fig, points, "saved", text, error=("above", "below"), row=1, col=1)
     fig.add_trace(
         go.Bar(
             x=list(range(len(change))),

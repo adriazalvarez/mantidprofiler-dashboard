@@ -13,7 +13,7 @@ import pandas as pd
 SUCCESSFUL = "SUCCESSFUL"  # handler_status of a run that finished
 
 SUMMARY_COLUMNS = ["session", "runner_image", "script", "mean_s", "spread", "n_ok", "n_failed", "time_source"]
-TIME_COLUMNS = ["session", "runner_image", "script", "time_s", "time_source"]
+TIME_COLUMNS = ["session", "runner_image", "script", "time_s", "min_s", "max_s", "time_source"]
 
 
 def _runs(catalog: pd.DataFrame) -> pd.DataFrame:
@@ -77,33 +77,37 @@ def summarise_repeats(catalog: pd.DataFrame) -> pd.DataFrame:
 
 def script_times(catalog: pd.DataFrame, average: bool = True) -> pd.DataFrame:
     """Times of the successful repeats, as in ``summarise_repeats``: with ``average``, one row per run set
-    and script holding their mean; without, one row per repeat. Scripts without a time are left out."""
-    if catalog.empty:
-        return pd.DataFrame(columns=TIME_COLUMNS)
-    if average:
-        summary = summarise_repeats(catalog)
-        return summary[summary["n_ok"] > 0].rename(columns={"mean_s": "time_s"})[TIME_COLUMNS].reset_index(drop=True)
-    rows = [
-        {"session": session, "runner_image": image, "script": script, "time_s": time, "time_source": source}
-        for (session, image, script), _, source, times in _repeat_groups(catalog)
-        for time in times
-    ]
+    and script holding their mean (``time_s``) and the fastest and slowest (``min_s``, ``max_s``); without,
+    one row per repeat (all three its time). Scripts without a time are left out."""
+    rows = []
+    for (session, image, script), _, source, times in _repeat_groups(catalog) if not catalog.empty else []:
+        values = [(times.mean(), times.min(), times.max())] if average and len(times) else zip(times, times, times)
+        rows += [
+            {"session": session, "runner_image": image, "script": script, "time_s": time, "min_s": low,
+             "max_s": high, "time_source": source}
+            for time, low, high in values
+        ]  # fmt: skip
     return pd.DataFrame(rows, columns=TIME_COLUMNS)
 
 
-RATIO_COLUMNS = [*TIME_COLUMNS, "ratio"]
+RATIO_COLUMNS = [*TIME_COLUMNS, "ratio", "ratio_min", "ratio_max"]
 CHANGE_COLUMNS = ["session", "runner_image", "change", "n_scripts", "n_values"]
 
 
 def ratios_to_baseline(times: pd.DataFrame, baseline: tuple[str, str]) -> pd.DataFrame:
     """``times`` (from ``script_times``) with ``ratio``: each time over the mean time of the same script in the
-    ``baseline`` run set ((session, runner_image)). Kept only for scripts the baseline has a time for, from
-    the same ``time_source``."""
+    ``baseline`` run set ((session, runner_image)), and ``ratio_min``, ``ratio_max`` the same for ``min_s``,
+    ``max_s``. Kept only for scripts the baseline has a time for, from the same ``time_source``."""
     session, image = baseline
     base = times[(times["session"] == session) & (times["runner_image"] == image)]
     reference = base.groupby(["script", "time_source"])["time_s"].mean()
     keys = pd.MultiIndex.from_frame(times[["script", "time_source"]])
-    ratios = times.assign(ratio=times["time_s"].to_numpy() / reference.reindex(keys).to_numpy())
+    per_reference = 1 / reference.reindex(keys).to_numpy()
+    ratios = times.assign(
+        ratio=times["time_s"].to_numpy() * per_reference,
+        ratio_min=times["min_s"].to_numpy() * per_reference,
+        ratio_max=times["max_s"].to_numpy() * per_reference,
+    )
     return ratios.dropna(subset=["ratio"]).reset_index(drop=True)[RATIO_COLUMNS]
 
 
@@ -186,3 +190,60 @@ def totals(catalog: pd.DataFrame, run_sets: list[tuple[str, str]], baseline: tup
             }
         )
     return pd.DataFrame(rows, columns=TOTAL_COLUMNS)
+
+
+REPEATS_DISAGREE = 0.10  # a repeat spread above this suggests a problem on the runner
+WARNING_KINDS = ["machine", "few repeats", "missing", "not in baseline", "different clock"]
+
+
+def _machines(catalog: pd.DataFrame, session: str, image: str) -> list[str]:
+    """The kinds of machine a run set's runs recorded: ``<nthreads> CPUs on <host>``, sorted."""
+    images = catalog["runner_image"].astype(object).where(catalog["runner_image"].notna(), "")
+    own = catalog[(catalog["session"] == session) & (images == image)].dropna(subset=["host", "nthreads"])
+    return sorted({f"{int(n)} CPUs on {host}" for n, host in zip(own["nthreads"], own["host"])})
+
+
+def comparison_warnings(
+    catalog: pd.DataFrame, run_sets: list[tuple[str, str]], baseline: tuple[str, str]
+) -> list[dict]:
+    """Reasons to doubt the comparison of ``run_sets`` against ``baseline``, one dict per run set and kind
+    (``WARNING_KINDS``), in the order of ``run_sets``: ``run_set``, ``kind`` and ``items`` (scripts, or for
+    ``machine`` the run set's machines, with the baseline's in ``baseline_items``).
+
+    - ``machine``: its runs recorded other CPU counts or hosts than the baseline's.
+    - ``few repeats``: scripts with fewer than 2 successful repeats.
+    - ``missing``: the baseline's scripts it has no time for, so left out of its comparison.
+    - ``not in baseline``: its scripts the baseline has no time for, also left out.
+    - ``different clock``: scripts timed by another source than in the baseline, also left out.
+
+    The baseline gets only ``few repeats``.
+    """
+    if catalog.empty:
+        return []
+    summary = summarise_repeats(catalog)
+    base = _of(summary[summary["n_ok"] > 0], *baseline)
+    base_machines = _machines(catalog, *baseline)
+    warnings = []
+    for session, image in run_sets:
+        own = _of(summary, session, image)
+        timed = own[own["n_ok"] > 0]
+        shared = timed.index.intersection(base.index)
+        clocks_differ = timed.loc[shared, "time_source"].to_numpy() != base.loc[shared, "time_source"].to_numpy()
+        found = {"few repeats": list(own.index[own["n_ok"] < 2])}
+        if (session, image) != baseline:
+            machines = _machines(catalog, session, image)
+            found.update(
+                {
+                    "machine": machines if machines and base_machines and machines != base_machines else [],
+                    "missing": list(base.index.difference(timed.index)),
+                    "not in baseline": list(timed.index.difference(base.index)),
+                    "different clock": list(shared[clocks_differ]),
+                }
+            )
+        for kind in WARNING_KINDS:
+            if found.get(kind):
+                warning = {"run_set": (session, image), "kind": kind, "items": sorted(found[kind])}
+                if kind == "machine":
+                    warning["baseline_items"] = base_machines
+                warnings.append(warning)
+    return warnings
