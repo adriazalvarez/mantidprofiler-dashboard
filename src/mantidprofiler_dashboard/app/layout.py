@@ -330,12 +330,43 @@ def page_tabs() -> dcc.Tabs:
     )
 
 
+def run_sets_panel() -> html.Section:
+    """The batches to compare, one row per batch and runner image, since a batch can test several images.
+    Select any number of rows; the filters narrow the table by batch or image."""
+    grid = dag.AgGrid(
+        id="run-sets-grid",
+        className="runs-grid",
+        columnDefs=[
+            {"field": "batch", "headerName": "Batch", "flex": 2, "minWidth": 200},
+            {"field": "image", "headerName": "Image", "flex": 1, "minWidth": 140},
+        ],
+        rowData=[],
+        getRowId="params.data.key",  # <batch>|<runner image>
+        defaultColDef={"sortable": True, "resizable": True, "filter": True, "floatingFilter": True},
+        dashGridOptions={
+            # as in the runs table: click, ctrl-click, shift-click; the header box selects the filtered rows
+            "rowSelection": {
+                "mode": "multiRow",
+                "checkboxes": False,
+                "headerCheckbox": True,
+                "selectAll": "filtered",
+                "enableClickSelection": True,
+            },
+            "selectionColumnDef": {"pinned": "left", "width": 44, "minWidth": 44, "maxWidth": 44, "resizable": False},
+        },
+        style={"height": "100%"},
+    )
+    return panel(
+        "Batches",
+        html.P(id="compare-problem", className="catalog-problem"),
+        html.Div(grid, className="run-sets-grid-box"),
+        actions=[html.Span(id="run-set-count", className="muted")],
+    )
+
+
 def compare_page() -> html.Div:
     return html.Div(
-        panel(
-            "Compare batches",
-            html.P("Pick a baseline and a candidate batch to compare.", className="muted"),
-        ),
+        run_sets_panel(),
         id="compare-page",
         className="compare-page",
         hidden=True,

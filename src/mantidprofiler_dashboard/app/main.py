@@ -9,13 +9,14 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 from dash import ALL, Dash, Input, Output, State, html, no_update
 
 from mantidprofiler_dashboard.app.layout import build_layout, controls_for, run_details
 from mantidprofiler_dashboard.catalog_db import DatabaseCatalog, DatabaseSettings
 from mantidprofiler_dashboard.figures import REGISTRY
 from mantidprofiler_dashboard.figures.registry import message_figure
-from mantidprofiler_dashboard.store import NO_WINDOW, RunStore, Selection, Window
+from mantidprofiler_dashboard.store import NO_WINDOW, RunStore, Selection, Window, short_image
 
 LOG = logging.getLogger(__name__)
 ASSETS = Path(__file__).with_name("assets")
@@ -38,6 +39,32 @@ def session_options(store: RunStore) -> list[dict]:
         text = f"{s['label']} · {s['n_runs']} run(s){failed}" + (f" · {date}" if date else "")
         options.append({"label": text, "value": s["session_id"]})
     return options
+
+
+def run_set_rows(sessions: list[dict], catalog: pd.DataFrame) -> list[dict]:
+    """The compare page's table: one row per batch and runner image, newest batch first, and a batch's
+    images in the order its runs first use them. Runs that did not record their image (older sample
+    copies) make a row of their own."""
+    if catalog.empty:
+        return []
+    names = {
+        s["session_id"]: " · ".join(filter(None, (s["label"], (s.get("created_utc") or "")[:10]))) for s in sessions
+    }
+    newest_first = {s["session_id"]: i for i, s in enumerate(sessions)}
+    images = catalog["runner_image"].astype(object).where(catalog["runner_image"].notna(), "")
+    pairs = pd.DataFrame({"session": catalog["session"], "runner_image": images}).drop_duplicates()
+    pairs = pairs[pairs["session"].isin(newest_first)]
+    pairs = pairs.iloc[pairs["session"].map(newest_first).argsort(kind="stable")]  # keeps the image order
+    return [
+        {
+            "key": f"{session}|{image}",
+            "session": session,
+            "runner_image": image,
+            "batch": names[session],
+            "image": short_image(image) or "image not recorded",
+        }
+        for session, image in pairs.itertuples(index=False)
+    ]
 
 
 def catalog_problem(store: RunStore, error: Exception) -> str:
@@ -94,6 +121,25 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
     @app.callback(Output("runs-page", "hidden"), Output("compare-page", "hidden"), Input("page-tabs", "value"))
     def show_page(page):
         return page != "runs", page != "compare"
+
+    @app.callback(
+        Output("run-sets-grid", "rowData"),
+        Output("compare-problem", "children"),
+        Input("page-tabs", "value"),
+    )
+    def show_run_sets(page):
+        # read the batches each time the compare page is opened, so new ones appear
+        if page != "compare":
+            return no_update, no_update
+        try:
+            return run_set_rows(store.sessions(), store.catalog()), ""
+        except Exception as error:  # noqa: BLE001 - say so in the page rather than leave it empty
+            LOG.exception("listing the batches to compare failed")
+            return [], catalog_problem(store, error)
+
+    @app.callback(Output("run-set-count", "children"), Input("run-sets-grid", "selectedRows"))
+    def count_run_sets(selected):
+        return f"{len(selected or [])} selected"
 
     @app.callback(
         Output("session", "options"),

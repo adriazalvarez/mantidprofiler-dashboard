@@ -122,6 +122,10 @@ body {
   padding: var(--gap);
 }
 
+.run-sets-grid-box {
+  height: 360px;
+}
+
 /* "hidden" alone loses to the display rules above */
 .workspace[hidden],
 .compare-page[hidden] {
