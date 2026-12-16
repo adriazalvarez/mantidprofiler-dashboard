@@ -317,8 +317,7 @@ PAGES = {"runs": "Runs", "compare": "Compare batches"}
 
 
 def page_tabs() -> dcc.Tabs:
-    """Switches between the pages. The tabs hold no content: both pages stay in the layout and the
-    other one is only hidden, so the Runs page keeps its selection and figure while you compare."""
+    """Switches pages. Both stay in the layout; the inactive one is hidden, so each keeps its state."""
     return dcc.Tabs(
         id="page-tabs",
         value="runs",
@@ -331,8 +330,7 @@ def page_tabs() -> dcc.Tabs:
 
 
 def run_sets_panel() -> html.Section:
-    """The batches to compare, one row per batch and runner image, since a batch can test several images.
-    Select any number of rows; the filters narrow the table by batch or image."""
+    """One row per batch and runner image."""
     grid = dag.AgGrid(
         id="run-sets-grid",
         className="runs-grid",
@@ -344,7 +342,7 @@ def run_sets_panel() -> html.Section:
         getRowId="params.data.key",  # <batch>|<runner image>
         defaultColDef={"sortable": True, "resizable": True, "filter": True, "floatingFilter": True},
         dashGridOptions={
-            # as in the runs table: click, ctrl-click, shift-click; the header box selects the filtered rows
+            # same selection as the runs table; the header box selects filtered rows only
             "rowSelection": {
                 "mode": "multiRow",
                 "checkboxes": False,

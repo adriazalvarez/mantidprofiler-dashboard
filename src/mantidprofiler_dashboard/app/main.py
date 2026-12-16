@@ -43,8 +43,7 @@ def session_options(store: RunStore) -> list[dict]:
 
 def run_set_rows(sessions: list[dict], catalog: pd.DataFrame) -> list[dict]:
     """The compare page's table: one row per batch and runner image, newest batch first, and a batch's
-    images in the order its runs first use them. Runs that did not record their image (older sample
-    copies) make a row of their own."""
+    images in the order its runs first use them. Runs without a recorded image form their own row."""
     if catalog.empty:
         return []
     names = {
