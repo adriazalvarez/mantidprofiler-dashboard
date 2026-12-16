@@ -86,6 +86,48 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* Page tabs sit in the header, to the right of the title, and fill its height. */
+.app .page-tabs {
+  height: var(--header-height);
+  margin-left: calc(var(--gap) * 2);
+  gap: 4px;
+}
+
+.app .page-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0 14px;
+  background: transparent;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  color: var(--text-muted);
+  font-weight: 500;
+  transition: color 120ms, border-color 120ms;
+}
+
+.app .page-tab:hover {
+  color: var(--text);
+  background: transparent;
+}
+
+.app .page-tab--selected,
+.app .page-tab--selected:hover {
+  color: var(--accent);
+  background: transparent;
+  border-bottom-color: var(--accent) !important;
+}
+
+.compare-page {
+  padding: var(--gap);
+}
+
+/* "hidden" alone loses to the display rules above */
+.workspace[hidden],
+.compare-page[hidden] {
+  display: none;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: var(--runs-width) minmax(0, 1fr);

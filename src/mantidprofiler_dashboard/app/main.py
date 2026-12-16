@@ -91,6 +91,10 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
     app = Dash(__name__, title="Mantid profiler dashboard", assets_folder=str(ASSETS))
     app.layout = build_layout(with_database=database is not None)
 
+    @app.callback(Output("runs-page", "hidden"), Output("compare-page", "hidden"), Input("page-tabs", "value"))
+    def show_page(page):
+        return page != "runs", page != "compare"
+
     @app.callback(
         Output("session", "options"),
         Output("session", "value"),

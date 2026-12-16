@@ -313,10 +313,42 @@ def figure_panel() -> html.Section:
     )
 
 
+PAGES = {"runs": "Runs", "compare": "Compare batches"}
+
+
+def page_tabs() -> dcc.Tabs:
+    """Switches between the pages. The tabs hold no content: both pages stay in the layout and the
+    other one is only hidden, so the Runs page keeps its selection and figure while you compare."""
+    return dcc.Tabs(
+        id="page-tabs",
+        value="runs",
+        className="page-tabs",
+        children=[
+            dcc.Tab(label=label, value=page, className="page-tab", selected_className="page-tab--selected")
+            for page, label in PAGES.items()
+        ],
+    )
+
+
+def compare_page() -> html.Div:
+    return html.Div(
+        panel(
+            "Compare batches",
+            html.P("Pick a baseline and a candidate batch to compare.", className="muted"),
+        ),
+        id="compare-page",
+        className="compare-page",
+        hidden=True,
+    )
+
+
 def build_layout(with_database: bool = False) -> html.Div:
     return html.Div(
         [
-            html.Header(html.H1("Mantid profiler dashboard", className="app-title"), className="app-header"),
+            html.Header(
+                [html.H1("Mantid profiler dashboard", className="app-title"), page_tabs()],
+                className="app-header",
+            ),
             html.Div(
                 [
                     # details of the clicked run sit above the table it was clicked in, so the
@@ -324,8 +356,10 @@ def build_layout(with_database: bool = False) -> html.Div:
                     html.Aside([details_panel(), runs_panel(with_database)], className="side-column"),
                     html.Main(figure_panel(), className="main-column"),
                 ],
+                id="runs-page",
                 className="workspace",
             ),
+            compare_page(),
         ],
         className="app",
     )
