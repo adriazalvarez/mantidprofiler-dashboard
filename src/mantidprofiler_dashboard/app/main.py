@@ -17,6 +17,7 @@ from dash import ALL, Dash, Input, Output, State, html, no_update
 from mantidprofiler_dashboard.analysis.compare import (
     comparison_warnings,
     overall_change,
+    peak_memory,
     ratios_to_baseline,
     script_changes,
     script_times,
@@ -30,6 +31,7 @@ from mantidprofiler_dashboard.figures.compare import (
     change_color,
     describe,
     overall_change_figure,
+    peak_memory_figure,
     repeat_health_figure,
     script_names,
     seconds_figure,
@@ -412,6 +414,8 @@ def create_app(runs_dir: Path | str, database: DatabaseSettings | None = None) -
             return seconds_figure(times, run_sets, labels, position)
         if tab == "totals":
             return totals_figure(totals(catalog, run_sets, base), labels, position)
+        if tab == "memory":
+            return peak_memory_figure(peak_memory(catalog, base), run_sets, labels, position)
         if tab == "health":
             return repeat_health_figure(summarise_repeats(catalog), run_sets, labels, position)
         ratios = ratios_to_baseline(script_times(catalog, average=bool(average)), base)

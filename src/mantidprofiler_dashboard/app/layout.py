@@ -416,6 +416,11 @@ COMPARE_FIGURES = {
         "Summed time and CPU work of the scripts each run set shares with the baseline, against the baseline's "
         "sums; more is up, and long scripts weigh more. Each script counts by the mean of its repeats.",
     ),
+    "memory": (
+        "Peak memory",
+        "The largest resident memory each script reached: the mean of its repeats, with a bar from the "
+        "smallest to the largest. More is up; the hover gives the change against the baseline. Profiled runs only.",
+    ),
     "health": (
         "Repeat health",
         "The spread of each script's repeats, (max - min) / mean. Above 10% the repeats disagree: the runner "

@@ -220,6 +220,28 @@ def totals(catalog: pd.DataFrame, run_sets: list[tuple[str, str]], baseline: tup
     return pd.DataFrame(rows, columns=TOTAL_COLUMNS)
 
 
+PEAK_COLUMNS = ["session", "runner_image", "script", "peak_mb", "min_mb", "max_mb", "n_runs", "change"]
+
+
+def peak_memory(catalog: pd.DataFrame, baseline: tuple[str, str]) -> pd.DataFrame:
+    """One row per run set and script whose successful repeats recorded a peak memory (``peak_rss_mb``,
+    profiled runs): their mean (``peak_mb``), smallest and largest (``min_mb``, ``max_mb``), how many
+    (``n_runs``), and ``change``, the mean over the ``baseline`` run set's mean for the script minus 1 (NaN
+    when the baseline has none)."""
+    if catalog.empty:
+        return pd.DataFrame(columns=PEAK_COLUMNS)
+    runs = _runs(catalog).assign(peak=catalog["peak_rss_mb"].astype(float))
+    runs = runs[runs["finished"]].dropna(subset=["peak"])
+    peaks = (
+        runs.groupby(["session", "runner_image", "script"])["peak"]
+        .agg(peak_mb="mean", min_mb="min", max_mb="max", n_runs="count")
+        .reset_index()
+    )
+    base = _of(peaks, *baseline)["peak_mb"]
+    peaks["change"] = peaks["peak_mb"] / peaks["script"].map(base) - 1
+    return peaks[PEAK_COLUMNS]
+
+
 REPEATS_DISAGREE = 0.10  # a repeat spread above this suggests a problem on the runner
 WARNING_KINDS = ["machine", "few repeats", "missing", "not in baseline", "different clock"]
 

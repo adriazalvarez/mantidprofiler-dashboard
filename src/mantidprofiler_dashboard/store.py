@@ -36,6 +36,7 @@ CATALOG_COLUMNS = [
     "n_algorithms",
     "fill_factor",
     "cpu_core_s",  # CPU work of the run, core-seconds (profiled runs)
+    "peak_rss_mb",  # peak resident memory of the run, MB (profiled runs; older ones after reindex)
     "host",
     "mantid_version",
     "has_cpu",

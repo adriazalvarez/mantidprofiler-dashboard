@@ -191,6 +191,32 @@ def overall_change_figure(ratios: pd.DataFrame, change: pd.DataFrame, labels: li
     return fig
 
 
+def peak_memory_figure(
+    peaks: pd.DataFrame, run_sets: list[tuple[str, str]], labels: list[str], baseline: int
+) -> go.Figure:
+    """Peak memory of each script (``peak_memory``) in each run set, in GB: one point per script, the mean of
+    its repeats, with a bar from the smallest to the largest repeat. More is up; the hover gives the change
+    against the baseline."""
+    fig = go.Figure()
+    points = _in_columns(peaks, run_sets).assign(
+        peak_gb=lambda p: p["peak_mb"] / 1024,
+        above=lambda p: (p["max_mb"] - p["peak_mb"]) / 1024,
+        below=lambda p: (p["peak_mb"] - p["min_mb"]) / 1024,
+    )
+
+    def text(p) -> str:
+        repeats = f", repeats {p.min_mb / 1024:.2f}-{p.max_mb / 1024:.2f} GB" if p.max_mb > p.min_mb else ""
+        change = "baseline" if p.column == baseline else describe(p.change, more="more", less="less")
+        if np.isnan(p.change):
+            change = "the baseline has no peak memory for it"
+        return f"{p.script}<br>{labels[p.column]}<br>{p.peak_gb:.2f} GB ({p.n_runs} runs{repeats}): {change}"
+
+    _script_points(fig, points, "peak_gb", text, error=("above", "below"))
+    _finish(fig, labels, baseline, height=560)
+    fig.update_yaxes(title="Peak memory, each script (GB)", rangemode="tozero")
+    return fig
+
+
 def seconds_figure(times: pd.DataFrame, run_sets: list[tuple[str, str]], labels: list[str], baseline: int) -> go.Figure:
     """One stacked bar per run set: the times of its scripts (``time_s`` of ``times``, one row per run set and
     script), each a segment in its script's colour, with the total on top."""

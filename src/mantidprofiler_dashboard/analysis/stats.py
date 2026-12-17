@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 # Increase when the way stats are computed changes, so stored stats get rebuilt (``reindex``).
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3  # 3: peak_rss_mb in meta.json
 
 AGGREGATIONS = {
     "calls": "sum",

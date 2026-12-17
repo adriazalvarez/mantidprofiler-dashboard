@@ -194,7 +194,9 @@ def _run_meta_disk_unit(extra: dict) -> str | None:
     if recorded is None:
         return None
     if recorded not in RUN_META_DISK_UNITS:
-        raise ValueError(f"{RUN_META_FILE}: unknown disk_unit {recorded!r}, expected one of {list(RUN_META_DISK_UNITS)}")
+        raise ValueError(
+            f"{RUN_META_FILE}: unknown disk_unit {recorded!r}, expected one of {list(RUN_META_DISK_UNITS)}"
+        )
     return RUN_META_DISK_UNITS[recorded]
 
 
@@ -298,6 +300,7 @@ def import_run(
         # whole-run CPU totals, additive across runs (fill factor = cpu_core_s / capacity_core_s)
         "cpu_core_s": run_cpu_core_s,
         "capacity_core_s": duration * nthreads if run_cpu_core_s is not None else None,
+        "peak_rss_mb": peak_rss_mb(cpu),  # largest resident memory the CPU monitor saw
         "sources": sources,
         "imported_utc": datetime.now(tz=timezone.utc).isoformat(timespec="seconds"),
         "bundle_version": bundle.BUNDLE_VERSION,
@@ -319,9 +322,15 @@ def import_run(
     return run_dir
 
 
+def peak_rss_mb(cpu: pd.DataFrame | None) -> float | None:
+    """A run's peak resident memory in MB, from its CPU table; None without one."""
+    return float(cpu["rss_mb"].max()) if cpu is not None and len(cpu) else None
+
+
 def reindex(runs_dir: Path, force: bool = False) -> list[str]:
     """Rebuild the call tree, stats.parquet and the CPU count warnings for runs analysed with an older
-    ANALYSIS_VERSION (every run with ``force``). Returns the run keys (session/run)."""
+    ANALYSIS_VERSION (every run with ``force``), and peak_rss_mb in meta.json. Returns the run keys
+    (session/run)."""
     rebuilt = []
     for meta_path in sorted(Path(runs_dir).glob(f"*/*/{bundle.META_FILE}")):
         run = bundle.RunBundle(meta_path.parent)
@@ -340,6 +349,7 @@ def reindex(runs_dir: Path, force: bool = False) -> list[str]:
         )
         if meta.get("cpu_core_s") is not None:
             meta["capacity_core_s"] = meta["duration_s"] * nthreads
+        meta["peak_rss_mb"] = peak_rss_mb(run.cpu)
         bundle.write_meta(run.dir, meta)
         rebuilt.append(run.key)
     return rebuilt
