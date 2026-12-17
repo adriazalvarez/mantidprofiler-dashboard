@@ -1,0 +1,130 @@
+"""summarise_repeats: one row per run set and script, the repeats averaged."""
+
+import math
+
+import pandas as pd
+import pytest
+
+from mantidprofiler_dashboard.analysis.compare import summarise_repeats
+
+COLUMNS = ["session", "runner_image", "script", "repeat_id", "handler_status", "elapsed_seconds", "duration_s"]
+
+
+def catalog(*runs):
+    return pd.DataFrame(runs, columns=COLUMNS)
+
+
+def only_row(summary, script="a.py"):
+    rows = summary[summary["script"] == script]
+    assert len(rows) == 1
+    return rows.iloc[0]
+
+
+def test_mean_and_spread_of_the_repeats():
+    row = only_row(
+        summarise_repeats(
+            catalog(
+                ("b1", "img", "a.py", 1, "SUCCESSFUL", 10.0, None),
+                ("b1", "img", "a.py", 2, "SUCCESSFUL", 11.0, None),
+                ("b1", "img", "a.py", 3, "SUCCESSFUL", 12.0, None),
+            )
+        )
+    )
+    assert row["mean_s"] == pytest.approx(11.0)
+    assert row["spread"] == pytest.approx(2.0 / 11.0)
+    assert (row["n_ok"], row["n_failed"], row["time_source"]) == (3, 0, "elapsed_seconds")
+
+
+def test_failed_repeats_are_counted_not_averaged():
+    row = only_row(
+        summarise_repeats(
+            catalog(
+                ("b1", "img", "a.py", 1, "SUCCESSFUL", 10.0, None),
+                ("b1", "img", "a.py", 2, "FAILED", 99.0, None),
+                ("b1", "img", "a.py", 3, "SUCCESSFUL", None, None),  # no time reported
+            )
+        )
+    )
+    assert row["mean_s"] == pytest.approx(10.0)
+    assert math.isnan(row["spread"])  # one time only
+    assert (row["n_ok"], row["n_failed"]) == (1, 2)
+
+
+def test_one_row_per_batch_image_and_script():
+    summary = summarise_repeats(
+        catalog(
+            ("b1", "img1", "a.py", 1, "SUCCESSFUL", 1.0, None),
+            ("b1", "img2", "a.py", 1, "SUCCESSFUL", 2.0, None),
+            ("b1", "img1", "b.py", 1, "SUCCESSFUL", 3.0, None),
+            ("b2", "img1", "a.py", 1, "SUCCESSFUL", 4.0, None),
+        )
+    )
+    assert list(zip(summary["session"], summary["runner_image"], summary["script"], summary["mean_s"])) == [
+        ("b1", "img1", "a.py", 1.0),
+        ("b1", "img2", "a.py", 2.0),
+        ("b1", "img1", "b.py", 3.0),
+        ("b2", "img1", "a.py", 4.0),
+    ]
+
+
+def test_without_a_database_the_profile_duration_is_used():
+    row = only_row(
+        summarise_repeats(
+            catalog(
+                ("b1", None, "a.py", None, None, None, 5.0),
+                ("b1", None, "a.py", None, None, None, 7.0),
+            )
+        )
+    )
+    assert row["runner_image"] == ""
+    assert row["mean_s"] == pytest.approx(6.0)
+    assert (row["n_ok"], row["time_source"]) == (2, "duration_s")
+
+
+def test_the_profile_duration_comes_first():
+    row = only_row(
+        summarise_repeats(
+            catalog(
+                ("b1", "img", "a.py", 1, "SUCCESSFUL", 10.0, 13.0),
+                ("b1", "img", "a.py", 2, "SUCCESSFUL", 11.0, 15.0),
+            )
+        )
+    )
+    assert row["mean_s"] == pytest.approx(14.0)
+    assert row["time_source"] == "duration_s"
+
+
+def test_without_profiles_the_elapsed_time_is_used():
+    row = only_row(
+        summarise_repeats(
+            catalog(
+                ("b1", "img", "a.py", 1, "SUCCESSFUL", 10.0, None),
+                ("b1", "img", "a.py", 2, "SUCCESSFUL", 12.0, None),
+            )
+        )
+    )
+    assert row["mean_s"] == pytest.approx(11.0)
+    assert row["time_source"] == "elapsed_seconds"
+
+
+def test_elapsed_and_duration_are_never_averaged_together():
+    row = only_row(
+        summarise_repeats(
+            catalog(
+                ("b1", "img", "a.py", 1, "SUCCESSFUL", 10.0, 13.0),
+                ("b1", "img", "a.py", 2, "SUCCESSFUL", 11.0, None),  # no profile: failed
+            )
+        )
+    )
+    assert row["mean_s"] == pytest.approx(13.0)
+    assert (row["n_ok"], row["n_failed"], row["time_source"]) == (1, 1, "duration_s")
+
+
+def test_no_time_at_all():
+    row = only_row(summarise_repeats(catalog(("b1", "img", "a.py", 1, "FAILED", None, None))))
+    assert math.isnan(row["mean_s"])
+    assert (row["n_ok"], row["n_failed"], row["time_source"]) == (0, 1, None)
+
+
+def test_empty_catalog():
+    assert summarise_repeats(catalog()).empty

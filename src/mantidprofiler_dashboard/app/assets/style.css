@@ -86,6 +86,43 @@ body {
   letter-spacing: -0.01em;
 }
 
+/* Page tabs sit in the header, to the right of the title, and fill its height. */
+.app .page-tabs {
+  height: var(--header-height);
+  margin-left: calc(var(--gap) * 2);
+  gap: 4px;
+}
+
+.app .page-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0 14px;
+  background: transparent;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  color: var(--text-muted);
+  font-weight: 500;
+  transition: color 120ms, border-color 120ms;
+}
+
+.app .page-tab:hover {
+  color: var(--text);
+  background: transparent;
+}
+
+.app .page-tab--selected,
+.app .page-tab--selected:hover {
+  color: var(--accent);
+  background: transparent;
+  border-bottom-color: var(--accent) !important;
+}
+
+/* "hidden" alone loses to the display rules above */
+.workspace[hidden] {
+  display: none;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: var(--runs-width) minmax(0, 1fr);
@@ -226,8 +263,14 @@ body {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* a run the database lists without a profile: shown, but it can't be selected */
-.runs-grid .ag-row.run-no-profile {
+/* a run the database lists without a profile, or a script no run set compares with the baseline:
+   shown, but it can't be selected */
+.runs-grid .ag-row.script-not-comparable {
+  background-color: var(--surface-sunken);
+}
+
+.runs-grid .ag-row.run-no-profile,
+.runs-grid .ag-row.script-not-comparable {
   color: var(--text-muted);
   font-style: italic;
 }
@@ -313,6 +356,41 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* the warnings under the compare figures: a small panel, one line per warning, each led by its name */
+.compare-warnings {
+  margin-top: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.compare-warnings[hidden] {
+  display: none;
+}
+
+.compare-warnings h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
+.compare-warnings ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.compare-warnings li + li {
+  margin-top: 4px;
+}
+
+.compare-warnings .warning-name {
+  font-weight: 600;
+  color: var(--warning-text);
 }
 
 .run-warnings {

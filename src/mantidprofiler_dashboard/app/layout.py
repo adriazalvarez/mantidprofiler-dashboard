@@ -10,7 +10,7 @@ import dash_ag_grid as dag
 from dash import dcc, html
 
 from mantidprofiler_dashboard.figures import REGISTRY
-from mantidprofiler_dashboard.figures.registry import FigureSpec, Param
+from mantidprofiler_dashboard.figures.registry import FigureSpec, Param, message_figure
 
 
 def _fmt(spec: str) -> dict:
@@ -313,10 +313,205 @@ def figure_panel() -> html.Section:
     )
 
 
+PAGES = {"runs": "Runs", "compare": "Compare batches"}
+
+
+def page_tabs() -> dcc.Tabs:
+    """Switches pages. Both stay in the layout; the inactive one is hidden, so each keeps its state."""
+    return dcc.Tabs(
+        id="page-tabs",
+        value="runs",
+        className="page-tabs",
+        children=[
+            dcc.Tab(label=label, value=page, className="page-tab", selected_className="page-tab--selected")
+            for page, label in PAGES.items()
+        ],
+    )
+
+
+def run_sets_panel() -> html.Section:
+    """One row per batch and runner image."""
+    grid = dag.AgGrid(
+        id="run-sets-grid",
+        className="runs-grid",
+        columnDefs=[
+            {"field": "batch", "headerName": "Batch", "flex": 2, "minWidth": 200},
+            {"field": "image", "headerName": "Image", "flex": 1, "minWidth": 140},
+        ],
+        rowData=[],
+        getRowId="params.data.key",  # <batch>|<runner image>
+        defaultColDef={"sortable": True, "resizable": True, "filter": True, "floatingFilter": True},
+        dashGridOptions={
+            # same selection as the runs table; the header box selects filtered rows only
+            "rowSelection": {
+                "mode": "multiRow",
+                "checkboxes": False,
+                "headerCheckbox": True,
+                "selectAll": "filtered",
+                "enableClickSelection": True,
+            },
+            "selectionColumnDef": {"pinned": "left", "width": 44, "minWidth": 44, "maxWidth": 44, "resizable": False},
+        },
+        style={"height": "100%"},
+    )
+    return panel(
+        "Batches",
+        html.P(id="compare-problem", className="catalog-problem"),
+        html.Div(grid, className="runs-grid-box"),
+        actions=[html.Span(id="run-set-count", className="muted")],
+        class_name="runs-panel",
+    )
+
+
+def scripts_panel() -> html.Section:
+    """One row per script of the selected run sets; the columns, one per run set, come with the rows."""
+    grid = dag.AgGrid(
+        id="compare-scripts-grid",
+        className="runs-grid",
+        columnDefs=[],
+        rowData=[],
+        getRowId="params.data.script",
+        # run set names wrap: the column is narrow
+        defaultColDef={"sortable": True, "resizable": True, "wrapHeaderText": True, "autoHeaderHeight": True},
+        dashGridOptions={
+            # rows are selected by click, ctrl-click and drag (drag_select.js); the header box selects the rows
+            # the filter shows. The figures use the selected rows the filter shows.
+            "rowSelection": {
+                "mode": "multiRow",
+                "checkboxes": False,
+                "headerCheckbox": True,
+                "selectAll": "filtered",
+                "enableClickSelection": True,
+                # a script no run set compares with the baseline has nothing to plot
+                "isRowSelectable": {"function": "params.data.comparable"},
+            },
+            "rowClassRules": {"script-not-comparable": "!params.data.comparable"},
+            "selectionColumnDef": {"pinned": "left", "width": 44, "minWidth": 44, "maxWidth": 44, "resizable": False},
+            "tooltipShowDelay": 300,
+        },
+        style={"height": "100%"},
+    )
+    return panel(
+        "Scripts",
+        html.Div(grid, className="runs-grid-box"),
+        actions=[html.Span(id="compare-script-count", className="muted")],
+        class_name="runs-panel",
+    )
+
+
+# tab id: (title, description)
+COMPARE_FIGURES = {
+    "overall": (
+        "Overall change",
+        "Time saved against the baseline: each script (top), and the geometric mean over the scripts each run "
+        "set shares with the baseline (bottom). Faster is up.",
+    ),
+    "seconds": (
+        "Time in seconds",
+        "The time of each script in each run set, stacked: the height is the total. Only the scripts each "
+        "run set shares with the baseline; each script counts by the mean of its repeats.",
+    ),
+    "totals": (
+        "CPU work and total time",
+        "Summed time and CPU work of the scripts each run set shares with the baseline, against the baseline's "
+        "sums; more is up, and long scripts weigh more. Each script counts by the mean of its repeats.",
+    ),
+    "memory": (
+        "Peak memory",
+        "The largest resident memory each script reached: the mean of its repeats, with a bar from the "
+        "smallest to the largest. More is up; the hover gives the change against the baseline. Profiled runs only.",
+    ),
+    "health": (
+        "Repeat health",
+        "The spread of each script's repeats, (max - min) / mean. Above 10% the repeats disagree: the runner "
+        "may have had a problem. A cross: some repeats failed.",
+    ),
+}
+
+
+def compare_figure_panel() -> html.Section:
+    """Figures of the selected run sets against the baseline one."""
+    tabs = dcc.Tabs(
+        id="compare-tabs",
+        value=next(iter(COMPARE_FIGURES)),
+        className="figure-tabs",
+        children=[
+            dcc.Tab(label=title, value=name, className="figure-tab", selected_className="figure-tab--selected")
+            for name, (title, _) in COMPARE_FIGURES.items()
+        ],
+    )
+    baseline = field(
+        "Baseline",
+        dcc.Dropdown(
+            id="compare-baseline",
+            clearable=False,
+            placeholder="select batches in the table",
+            className="control-select control-select--wide",
+        ),
+    )
+    average = dcc.Checklist(
+        id="average-repeats",
+        options=[
+            {
+                "label": html.Span(
+                    "Average repeats",
+                    title="Ticked: each script's repeats in a batch count as their mean. "
+                    "Unticked: each repeat counts on its own.",
+                ),
+                "value": "on",
+            }
+        ],
+        value=["on"],
+        inline=True,
+        className="field field-check",
+    )
+    return html.Section(
+        [
+            tabs,
+            html.P(id="compare-description", className="figure-description"),
+            toolbar(baseline, average),
+            dcc.Loading(
+                dcc.Graph(
+                    id="compare-figure",
+                    className="figure",
+                    figure=message_figure("Select batches to compare"),
+                    config={"displaylogo": False},
+                ),
+                type="dot",
+                color="var(--accent)",
+            ),
+            html.Div(
+                [html.H3("Warnings", id="compare-warnings-title"), html.Ul(id="compare-warnings")],
+                id="compare-warnings-box",
+                className="compare-warnings",
+                hidden=True,
+            ),
+        ],
+        className="panel figure-panel",
+    )
+
+
+def compare_page() -> html.Div:
+    return html.Div(
+        [
+            html.Aside([run_sets_panel(), scripts_panel()], className="side-column"),
+            html.Main(compare_figure_panel(), className="main-column"),
+            dcc.Store(id="run-set-order", data=[]),  # the selected rows, in the order they were selected
+            dcc.Store(id="compare-scripts-off", data=[]),  # scripts unticked in the Scripts table
+        ],
+        id="compare-page",
+        className="workspace",
+        hidden=True,
+    )
+
+
 def build_layout(with_database: bool = False) -> html.Div:
     return html.Div(
         [
-            html.Header(html.H1("Mantid profiler dashboard", className="app-title"), className="app-header"),
+            html.Header(
+                [html.H1("Mantid profiler dashboard", className="app-title"), page_tabs()],
+                className="app-header",
+            ),
             html.Div(
                 [
                     # details of the clicked run sit above the table it was clicked in, so the
@@ -324,8 +519,10 @@ def build_layout(with_database: bool = False) -> html.Div:
                     html.Aside([details_panel(), runs_panel(with_database)], className="side-column"),
                     html.Main(figure_panel(), className="main-column"),
                 ],
+                id="runs-page",
                 className="workspace",
             ),
+            compare_page(),
         ],
         className="app",
     )
