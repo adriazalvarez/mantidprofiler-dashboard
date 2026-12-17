@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.colors import sample_colorscale
 from plotly.subplots import make_subplots
 
 from mantidprofiler_dashboard.analysis.compare import REPEATS_DISAGREE
@@ -38,6 +39,16 @@ def describe(change: float, more: str = "slower", less: str = "faster") -> str:
 def saved(change):
     """Time saved against the baseline, in percent, from a change in time (``ratio - 1``): faster is positive."""
     return -change * 100
+
+
+def change_color(change: float) -> tuple[str, str]:
+    """The fill of a change in time (``ratio - 1``) on the ``CHANGE_COLORS`` scale, as the Overall change bars
+    have it, and a text colour that reads on it."""
+    position = (np.clip(saved(change), -CHANGE_SCALE, CHANGE_SCALE) / CHANGE_SCALE + 1) / 2
+    fill = sample_colorscale(CHANGE_COLORS, [position])[0]
+    red, green, blue = (float(v) for v in fill[fill.index("(") + 1 : -1].split(","))
+    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    return fill, "#ffffff" if luminance < 140 else "#1f2430"
 
 
 def script_names(scripts: list[str]) -> dict[str, str]:

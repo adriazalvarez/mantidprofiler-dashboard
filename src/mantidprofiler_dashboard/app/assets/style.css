@@ -263,8 +263,14 @@ body {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-/* a run the database lists without a profile: shown, but it can't be selected */
-.runs-grid .ag-row.run-no-profile {
+/* a run the database lists without a profile, or a script no run set compares with the baseline:
+   shown, but it can't be selected */
+.runs-grid .ag-row.script-not-comparable {
+  background-color: var(--surface-sunken);
+}
+
+.runs-grid .ag-row.run-no-profile,
+.runs-grid .ag-row.script-not-comparable {
   color: var(--text-muted);
   font-style: italic;
 }

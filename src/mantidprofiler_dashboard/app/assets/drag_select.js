@@ -1,5 +1,5 @@
 /*
- * Click and drag across rows of the runs table to select them.
+ * Click and drag across rows of the runs table, or of the compare page's Scripts table, to select them.
  *
  * AG Grid has no drag-to-select for rows, so this adds one. While dragging, the rows under the drag
  * are highlighted (class "row-drag-preview"); the selection is applied once, on mouse up, so the
@@ -8,9 +8,9 @@
  * Single clicks are left to AG Grid (rowSelection.enableClickSelection in layout.py).
  */
 (function () {
-  const GRID_ID = "runs-grid";
+  const GRID_IDS = ["runs-grid", "compare-scripts-grid"];
 
-  function enableDragSelect(api) {
+  function enableDragSelect(api, gridId) {
     let anchor = null; // displayed row index where the drag started
     let current = null; // displayed row index under the mouse
     let dragging = false; // true once the mouse has moved to another row
@@ -20,7 +20,7 @@
 
     function paintPreview() {
       const [lo, hi] = dragging ? range() : [1, 0];
-      document.querySelectorAll(`#${GRID_ID} .ag-row[row-index]`).forEach((row) => {
+      document.querySelectorAll(`#${gridId} .ag-row[row-index]`).forEach((row) => {
         const index = Number(row.getAttribute("row-index"));
         row.classList.toggle("row-drag-preview", index >= lo && index <= hi);
       });
@@ -63,7 +63,7 @@
 
   function whenReady() {
     if (window.dash_ag_grid && window.dash_ag_grid.getApiAsync) {
-      window.dash_ag_grid.getApiAsync(GRID_ID).then(enableDragSelect);
+      GRID_IDS.forEach((id) => window.dash_ag_grid.getApiAsync(id).then((api) => enableDragSelect(api, id)));
     } else {
       setTimeout(whenReady, 100);
     }

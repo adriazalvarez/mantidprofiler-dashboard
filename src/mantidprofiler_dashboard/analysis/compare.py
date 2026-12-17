@@ -131,6 +131,34 @@ def overall_change(ratios: pd.DataFrame, run_sets: list[tuple[str, str]]) -> pd.
     return pd.DataFrame(rows, columns=CHANGE_COLUMNS)
 
 
+SCRIPT_CHANGE_COLUMNS = ["session", "runner_image", "script", "change", "n_ok", "n_runs"]
+
+
+def script_changes(catalog: pd.DataFrame, run_sets: list[tuple[str, str]], baseline: tuple[str, str]) -> pd.DataFrame:
+    """One row per script of each of ``run_sets``, in the order of ``run_sets``: ``change``, the mean time of its
+    successful repeats over the baseline's mean minus 1 (NaN when the baseline has no time for the script from
+    the same source, or the run set has none), ``n_ok`` successful repeats with a time and ``n_runs`` repeats."""
+    summary = summarise_repeats(catalog)
+    base = _of(summary[summary["n_ok"] > 0], *baseline)
+    rows = []
+    for session, image in run_sets:
+        own = _of(summary, session, image)
+        for script, row in own.iterrows():
+            same_clock = script in base.index and base.at[script, "time_source"] == row["time_source"]
+            change = row["mean_s"] / base.at[script, "mean_s"] - 1 if same_clock and row["n_ok"] else np.nan
+            rows.append(
+                {
+                    "session": session,
+                    "runner_image": image,
+                    "script": script,
+                    "change": change,
+                    "n_ok": int(row["n_ok"]),
+                    "n_runs": int(row["n_ok"] + row["n_failed"]),
+                }
+            )
+    return pd.DataFrame(rows, columns=SCRIPT_CHANGE_COLUMNS)
+
+
 TOTAL_COLUMNS = [
     "session",
     "runner_image",

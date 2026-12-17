@@ -363,6 +363,42 @@ def run_sets_panel() -> html.Section:
     )
 
 
+def scripts_panel() -> html.Section:
+    """One row per script of the selected run sets; the columns, one per run set, come with the rows."""
+    grid = dag.AgGrid(
+        id="compare-scripts-grid",
+        className="runs-grid",
+        columnDefs=[],
+        rowData=[],
+        getRowId="params.data.script",
+        # run set names wrap: the column is narrow
+        defaultColDef={"sortable": True, "resizable": True, "wrapHeaderText": True, "autoHeaderHeight": True},
+        dashGridOptions={
+            # rows are selected by click, ctrl-click and drag (drag_select.js); the header box selects the rows
+            # the filter shows. The figures use the selected rows the filter shows.
+            "rowSelection": {
+                "mode": "multiRow",
+                "checkboxes": False,
+                "headerCheckbox": True,
+                "selectAll": "filtered",
+                "enableClickSelection": True,
+                # a script no run set compares with the baseline has nothing to plot
+                "isRowSelectable": {"function": "params.data.comparable"},
+            },
+            "rowClassRules": {"script-not-comparable": "!params.data.comparable"},
+            "selectionColumnDef": {"pinned": "left", "width": 44, "minWidth": 44, "maxWidth": 44, "resizable": False},
+            "tooltipShowDelay": 300,
+        },
+        style={"height": "100%"},
+    )
+    return panel(
+        "Scripts",
+        html.Div(grid, className="runs-grid-box"),
+        actions=[html.Span(id="compare-script-count", className="muted")],
+        class_name="runs-panel",
+    )
+
+
 # tab id: (title, description)
 COMPARE_FIGURES = {
     "overall": (
@@ -453,9 +489,10 @@ def compare_figure_panel() -> html.Section:
 def compare_page() -> html.Div:
     return html.Div(
         [
-            html.Aside(run_sets_panel(), className="side-column"),
+            html.Aside([run_sets_panel(), scripts_panel()], className="side-column"),
             html.Main(compare_figure_panel(), className="main-column"),
             dcc.Store(id="run-set-order", data=[]),  # the selected rows, in the order they were selected
+            dcc.Store(id="compare-scripts-off", data=[]),  # scripts unticked in the Scripts table
         ],
         id="compare-page",
         className="workspace",
