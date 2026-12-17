@@ -128,7 +128,41 @@ With the benchmark database, sessions are benchmark batches and runs are named
 without a profile are greyed out and can't be selected. To merge the repeats of one script on one
 image, filter the **Group** column and tick the box at the top of the table.
 
-## 3. Files
+## 3. Compare batches
+
+![Compare batches](img/compare.png)
+
+The **Compare batches** tab compares the same scripts across batches, for example the same tests on
+two Mantid versions.
+
+- **Batches** (top left): one row per batch and image. Select two or more by click, Ctrl+click or drag.
+- **Scripts** (bottom left): each script's change against the baseline. The figures use the selected
+  rows. Grey rows have nothing to compare with.
+- **Baseline**: the batch the others are compared with.
+- **Average repeats**: untick to count each repeat on its own.
+
+Error bars show the range of a script's repeats.
+
+| Figure | Shows |
+|---|---|
+| Overall change | Time saved per script (top) and over all shared scripts (bottom). Faster is up. |
+| Time in seconds | Each script's time, stacked to the batch total. |
+| CPU work and total time | Summed time and CPU work against the baseline's. |
+| Peak memory | Largest memory use of each script. Profiled runs only. |
+| Repeat health | How far each script's repeats disagree. Above 10% is suspect. |
+
+Warnings under the figure:
+
+| Warning | Meaning |
+|---|---|
+| DifferentCPUCounts | Ran with a different number of CPUs than the baseline. |
+| FailedRepeats | Some repeats failed. Only the successful ones count. |
+| MissingScripts, ScriptsNotInBaseline | Scripts in only one of the two batches. Left out. |
+| DifferentClocks | Profiled on one side only, so timed differently. Left out. |
+
+Runs imported before version 0.4.0 have no peak memory until you run `reindex`.
+
+## 4. Files
 
 `profile_runs.py` writes `runs_raw/<timestamp>/<label>/`:
 
