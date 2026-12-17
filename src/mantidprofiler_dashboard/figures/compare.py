@@ -6,6 +6,8 @@ Every figure has one column per run set, in the order given, named by ``labels``
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -52,9 +54,12 @@ def change_color(change: float) -> tuple[str, str]:
 
 
 def script_names(scripts: list[str]) -> dict[str, str]:
-    """Legend names: a system test's class name (``Module.Class``: after the last dot) when no two scripts
-    share it, else the whole name. A ``.py`` script keeps its name."""
-    short = {script: script if script.endswith(".py") else script.rsplit(".", 1)[-1] for script in scripts}
+    """Legend names: a system test's class name (``Module.Class``: after the last dot), or a ``.py`` script's
+    file name without its folder and ``.py``, when no two scripts share it; else the whole name."""
+    short = {
+        script: PurePosixPath(script).stem if script.endswith(".py") else script.rsplit(".", 1)[-1]
+        for script in scripts
+    }
     clash = {name for name in short.values() if list(short.values()).count(name) > 1}
     return {script: script if name in clash else name for script, name in short.items()}
 

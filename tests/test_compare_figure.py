@@ -10,7 +10,17 @@ def test_legend_uses_the_class_name_unless_two_scripts_share_it():
         "GemTest.CreateVanadiumTest": "GemTest.CreateVanadiumTest",
         "PolarisTest.CreateVanadiumTest": "PolarisTest.CreateVanadiumTest",
         "SXD.IntegrateData": "IntegrateData",
-        "a.py": "a.py",
+        "a.py": "a",
+    }
+
+
+def test_legend_uses_the_script_file_name_unless_two_scripts_share_it():
+    scripts = ["src/Reflectometry/polref.py", "src/Examples/reduce.py", "src/Other/reduce.py", "a.py"]
+    assert script_names(scripts) == {
+        "src/Reflectometry/polref.py": "polref",
+        "src/Examples/reduce.py": "src/Examples/reduce.py",
+        "src/Other/reduce.py": "src/Other/reduce.py",
+        "a.py": "a",
     }
 
 

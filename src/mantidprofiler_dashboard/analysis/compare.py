@@ -243,14 +243,15 @@ def peak_memory(catalog: pd.DataFrame, baseline: tuple[str, str]) -> pd.DataFram
 
 
 REPEATS_DISAGREE = 0.10  # a repeat spread above this suggests a problem on the runner
-WARNING_KINDS = ["machine", "few repeats", "missing", "not in baseline", "different clock"]
+WARNING_KINDS = ["machine", "failed repeats", "missing", "not in baseline", "different clock"]
 
 
 def _machines(catalog: pd.DataFrame, session: str, image: str) -> list[str]:
-    """The kinds of machine a run set's runs recorded: ``<nthreads> CPUs on <host>``, sorted."""
+    """The CPU counts a run set's runs recorded, ``<nthreads> CPUs``, sorted by count. The host is left out:
+    FIA names a new one for every run."""
     images = catalog["runner_image"].astype(object).where(catalog["runner_image"].notna(), "")
-    own = catalog[(catalog["session"] == session) & (images == image)].dropna(subset=["host", "nthreads"])
-    return sorted({f"{int(n)} CPUs on {host}" for n, host in zip(own["nthreads"], own["host"])})
+    own = catalog[(catalog["session"] == session) & (images == image)].dropna(subset=["nthreads"])
+    return [f"{n} CPUs" for n in sorted({int(n) for n in own["nthreads"]})]
 
 
 def comparison_warnings(
@@ -260,13 +261,14 @@ def comparison_warnings(
     (``WARNING_KINDS``), in the order of ``run_sets``: ``run_set``, ``kind`` and ``items`` (scripts, or for
     ``machine`` the run set's machines, with the baseline's in ``baseline_items``).
 
-    - ``machine``: its runs recorded other CPU counts or hosts than the baseline's.
-    - ``few repeats``: scripts with fewer than 2 successful repeats.
+    - ``machine``: its runs recorded other CPU counts than the baseline's.
+    - ``failed repeats``: scripts with some repeats that failed (or have no time) beside successful ones.
+      Scripts with no successful repeat are ``missing`` instead.
     - ``missing``: the baseline's scripts it has no time for, so left out of its comparison.
     - ``not in baseline``: its scripts the baseline has no time for, also left out.
     - ``different clock``: scripts timed by another source than in the baseline, also left out.
 
-    The baseline gets only ``few repeats``.
+    The baseline gets only ``failed repeats``.
     """
     if catalog.empty:
         return []
@@ -279,7 +281,7 @@ def comparison_warnings(
         timed = own[own["n_ok"] > 0]
         shared = timed.index.intersection(base.index)
         clocks_differ = timed.loc[shared, "time_source"].to_numpy() != base.loc[shared, "time_source"].to_numpy()
-        found = {"few repeats": list(own.index[own["n_ok"] < 2])}
+        found = {"failed repeats": list(own.index[(own["n_ok"] > 0) & (own["n_failed"] > 0)])}
         if (session, image) != baseline:
             machines = _machines(catalog, session, image)
             found.update(

@@ -96,15 +96,15 @@ def compare_label(row: dict) -> str:
 
 
 # per kind of warning (``comparison_warnings``): its name, and its text, given the run set, the items and,
-# for "machine", the baseline's machines
+# for "machine", the baseline's CPU counts
 WARNINGS = {
     "machine": (
-        "DifferentMachines",
-        "{run_set} ran on {items}, while the baseline ran on {baseline}. Its times may not compare.",
+        "DifferentCPUCounts",
+        "{run_set} ran with {items}, while the baseline ran with {baseline}. Its times may not compare.",
     ),
-    "few repeats": (
-        "TooFewRepeats",
-        "{run_set} has fewer than 2 successful repeats of {items}, so the repeat spread is unknown.",
+    "failed repeats": (
+        "FailedRepeats",
+        "{run_set} has repeats of {items} that failed or recorded no time. Only the successful ones count.",
     ),
     "missing": (
         "MissingScripts",
@@ -163,7 +163,7 @@ def _sentence(template: str, **values: str | Segments) -> Segments:
 
 def warning_lines(warnings: list[dict], labels: dict[tuple[str, str], str]) -> list[tuple[str, Segments]]:
     """A name and a sentence per warning (``comparison_warnings``), the run set named by ``labels``. The run
-    set, the scripts (named as in the figures' legends) and the machines are bold."""
+    set, the scripts (named as in the figures' legends) and the CPU counts are bold."""
     scripts = sorted({item for w in warnings if w["kind"] != "machine" for item in w["items"]})
     names = script_names(scripts)
     lines = []
